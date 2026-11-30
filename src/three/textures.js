@@ -76,6 +76,23 @@ export function getRoadTexture(lineType = 'dashed', lanes = 2, repeatY = 2) {
       ctx.fillRect(136, y, 7, 72);
       ctx.fillRect(370, y, 7, 72);
     }
+  } else if (lineType === 'one_way') {
+    ctx.fillStyle = '#f8fafc';
+    for (let y = 24; y < 512; y += 128) {
+      ctx.fillRect(252, y, 8, 72);
+    }
+    // فلش‌های سفید جهت یک‌طرفه در هر دو خط حرکت
+    [138, 374].forEach((ax) => {
+      [150, 406].forEach((ay) => {
+        ctx.fillRect(ax - 7, ay - 30, 14, 72);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay - 62);
+        ctx.lineTo(ax - 24, ay - 22);
+        ctx.lineTo(ax + 24, ay - 22);
+        ctx.closePath();
+        ctx.fill();
+      });
+    });
   } else {
     if (lineType === 'double_solid') {
       ctx.fillStyle = '#facc15';
@@ -705,6 +722,175 @@ export function getSignTexture(signKey) {
       ctx.arc(256, 356, 20, 0, Math.PI * 2);
       ctx.arc(308, 356, 20, 0, Math.PI * 2);
       ctx.fill();
+      break;
+    }
+
+    case 'warn_tunnel': {
+      drawTriangleFrame(ctx, false);
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.moveTo(156, 392);
+      ctx.lineTo(156, 265);
+      ctx.arc(256, 265, 100, Math.PI, 0, false);
+      ctx.lineTo(356, 392);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = WHITE;
+      ctx.beginPath();
+      ctx.moveTo(196, 392);
+      ctx.lineTo(196, 275);
+      ctx.arc(256, 275, 60, Math.PI, 0, false);
+      ctx.lineTo(316, 392);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = DARK;
+      ctx.fillRect(248, 305, 16, 87);
+      break;
+    }
+
+    case 'warn_steep_down': {
+      drawTriangleFrame(ctx, false);
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.moveTo(126, 240);
+      ctx.lineTo(376, 396);
+      ctx.lineTo(126, 396);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = 'bold 74px Vazirmatn, Tahoma, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('٪۱۰', 300, 275);
+      break;
+    }
+
+    case 'warn_steep_up': {
+      drawTriangleFrame(ctx, false);
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.moveTo(386, 240);
+      ctx.lineTo(386, 396);
+      ctx.lineTo(136, 396);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = 'bold 74px Vazirmatn, Tahoma, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('٪۱۰', 210, 275);
+      break;
+    }
+
+    case 'warn_crosswind': {
+      drawTriangleFrame(ctx, false);
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(175, 396);
+      ctx.lineTo(175, 224);
+      ctx.stroke();
+      ctx.fillStyle = RED;
+      ctx.beginPath();
+      ctx.moveTo(175, 234);
+      ctx.lineTo(354, 266);
+      ctx.lineTo(354, 294);
+      ctx.lineTo(175, 286);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(228, 242, 34, 46);
+      ctx.fillRect(296, 255, 28, 35);
+      break;
+    }
+
+    case 'warn_icy': {
+      drawTriangleFrame(ctx, false);
+      ctx.strokeStyle = BLUE;
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(256 - Math.cos(a) * 86, 304 - Math.sin(a) * 86);
+        ctx.lineTo(256 + Math.cos(a) * 86, 304 + Math.sin(a) * 86);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'warn_roadwork': {
+      drawTriangleFrame(ctx, false);
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.arc(218, 222, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 22;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = DARK;
+      ctx.beginPath();
+      ctx.moveTo(218, 248);
+      ctx.lineTo(234, 330);
+      ctx.lineTo(202, 392);
+      ctx.moveTo(234, 330);
+      ctx.lineTo(260, 392);
+      ctx.moveTo(224, 276);
+      ctx.lineTo(290, 326);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(260, 392);
+      ctx.lineTo(316, 328);
+      ctx.lineTo(372, 392);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+
+    case 'no_motorcycle': {
+      drawRedCircleFrame(ctx);
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.arc(178, 308, 38, 0, Math.PI * 2);
+      ctx.arc(334, 308, 38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 20;
+      ctx.strokeStyle = DARK;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(178, 308);
+      ctx.lineTo(236, 242);
+      ctx.lineTo(306, 242);
+      ctx.lineTo(334, 308);
+      ctx.moveTo(276, 198);
+      ctx.lineTo(314, 250);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(254, 196, 24, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'dead_end': {
+      ctx.fillStyle = BLUE;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(24, 24, 464, 464);
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(222, 160, 68, 280);
+      ctx.fillStyle = RED;
+      ctx.fillRect(156, 98, 200, 68);
+      break;
+    }
+
+    case 'priority_road': {
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.save();
+      ctx.translate(256, 256);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = AMBER;
+      ctx.fillRect(-130, -130, 260, 260);
+      ctx.lineWidth = 22;
+      ctx.strokeStyle = DARK;
+      ctx.strokeRect(-162, -162, 324, 324);
+      ctx.restore();
       break;
     }
 

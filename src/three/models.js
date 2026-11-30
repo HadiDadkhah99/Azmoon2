@@ -56,13 +56,15 @@ function getSkidMarkTexture() {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, 'rgba(15, 18, 24, 0)');
-  grad.addColorStop(0.15, 'rgba(15, 18, 24, 0.78)');
-  grad.addColorStop(0.85, 'rgba(15, 18, 24, 0.85)');
-  grad.addColorStop(1, 'rgba(15, 18, 24, 0.1)');
+  // y=0 سمت جلوی رد (دقیقاً زیر چرخ عقب)، y=256 ابتدای ترمزگیری با محوشدگی نرم
+  grad.addColorStop(0, 'rgba(15, 18, 24, 0.88)');
+  grad.addColorStop(0.55, 'rgba(15, 18, 24, 0.78)');
+  grad.addColorStop(0.88, 'rgba(15, 18, 24, 0.35)');
+  grad.addColorStop(1, 'rgba(15, 18, 24, 0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(10, 0, 14, 256);
-  ctx.fillRect(40, 0, 14, 256);
+  // منطبق با فاصله عرضی چرخ‌های عقب خودرو (±0.90 متر روی صفحه به عرض 2.10 متر)
+  ctx.fillRect(1, 0, 8, 256);
+  ctx.fillRect(55, 0, 8, 256);
   skidMarkTex = new THREE.CanvasTexture(canvas);
   skidMarkTex.needsUpdate = true;
   return skidMarkTex;
@@ -284,25 +286,34 @@ export function createCarModel({
 
   bodyPivot.add(lbFront, lbRear, lbMirror, rbFront, rbRear, rbMirror);
 
-  // ۹. چهار چرخ مرکب
+  // ۹. چهار چرخ مرکب (دو چرخ جلو داخل محور چرخش فرمان قرار می‌گیرند)
   const wheels = [];
+  const frontSteerPivots = [];
   const tireGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 20);
   tireGeo.rotateZ(Math.PI / 2);
   const rimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.255, 12);
   rimGeo.rotateZ(Math.PI / 2);
 
   const wheelPositions = [
-    [-0.9, 0.34, -1.35],
-    [0.9, 0.34, -1.35],
-    [-0.9, 0.34, 1.35],
-    [0.9, 0.34, 1.35],
+    [-0.9, 0.34, -1.35, true],
+    [0.9, 0.34, -1.35, true],
+    [-0.9, 0.34, 1.35, false],
+    [0.9, 0.34, 1.35, false],
   ];
-  for (const [wx, wy, wz] of wheelPositions) {
+  for (const [wx, wy, wz, isFront] of wheelPositions) {
     const wGroup = new THREE.Group();
-    wGroup.position.set(wx, wy, wz);
     wGroup.add(new THREE.Mesh(tireGeo, sharedMaterials.rubber));
     wGroup.add(new THREE.Mesh(rimGeo, sharedMaterials.rim));
-    group.add(wGroup);
+    if (isFront) {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(wx, wy, wz);
+      steerPivot.add(wGroup);
+      group.add(steerPivot);
+      frontSteerPivots.push(steerPivot);
+    } else {
+      wGroup.position.set(wx, wy, wz);
+      group.add(wGroup);
+    }
     wheels.push(wGroup);
   }
 
@@ -405,6 +416,7 @@ export function createCarModel({
 
   group.userData = {
     wheels,
+    frontSteerPivots,
     emergencyLenses,
     turnSignal,
     bodyColor: color,
@@ -412,6 +424,7 @@ export function createCarModel({
     isEmergency,
     emergencyType: resolvedEmergType,
     isBraking: false,
+    steerAngle: 0,
     headlightMode: headlights,
     setTurnSignal(sig) {
       this.turnSignal = sig;
@@ -427,6 +440,13 @@ export function createCarModel({
     },
     setPitch(pitchRad) {
       bodyPivot.rotation.x = pitchRad;
+    },
+    setSteerAngle(rad) {
+      const clamped = Math.max(-0.55, Math.min(0.55, rad || 0));
+      this.steerAngle = clamped;
+      for (const p of frontSteerPivots) {
+        p.rotation.y = clamped;
+      }
     },
     updateLights(elapsed) {
       const blinkOn = Math.floor(elapsed * 3.2) % 2 === 0;
@@ -498,6 +518,13 @@ function createSignPlateShape(shapeType) {
     s.lineTo(r * 0.92, -r * 0.92);
     s.lineTo(r * 0.92, r * 0.92);
     s.lineTo(-r * 0.92, r * 0.92);
+    s.closePath();
+  } else if (shapeType === 'diamond') {
+    const dr = r * 1.08;
+    s.moveTo(0, dr);
+    s.lineTo(-dr, 0);
+    s.lineTo(0, -dr);
+    s.lineTo(dr, 0);
     s.closePath();
   } else {
     s.absarc(0, 0, r, 0, Math.PI * 2, false);
@@ -792,17 +819,17 @@ export function createBuildingModel(w, h, d, wallColor = 0x334155) {
 /**
  * رد لاستیک ترمز سخت روی آسفالت (بدون Z-fighting)
  */
-export function createSkidMarkModel(length = 9.0) {
+export function createSkidMarkModel(length = 1.0) {
   const mat = new THREE.MeshBasicMaterial({
     map: getSkidMarkTexture(),
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.88,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.15, length), mat);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.1, length), mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.025;
   return mesh;
@@ -1053,3 +1080,239 @@ export function createPoliceOfficerModel() {
   addContactShadow(group, 0.7, 0.7, 0.35);
   return group;
 }
+
+/**
+ * مدل سه‌بعدی موتورسیکلت و راکب با کلاه ایمنی و چرخ جلوی چرخان
+ */
+export function createMotorcycleModel({
+  color = 0xdc2626,
+  isSoftwareGl = false,
+  turnSignal = null,
+  headlights = 'low',
+} = {}) {
+  const group = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+
+  const paintMat = new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.25,
+    metalness: 0.4,
+    clearcoat: 0.85,
+  });
+  const jacketMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+  const helmetMat = new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.2, clearcoat: 0.9 });
+  const visorMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.1, metalness: 0.4 });
+  const hlMat = new THREE.MeshStandardMaterial({
+    color: 0xfffbeb,
+    emissive: 0xfef3c7,
+    emissiveIntensity: 1.4,
+    roughness: 0.2,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0xb91c1c,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0.85,
+    roughness: 0.25,
+    toneMapped: false,
+  });
+  const leftBlinkerMat = new THREE.MeshStandardMaterial({
+    color: 0x452203,
+    emissive: 0xffa500,
+    emissiveIntensity: 0.0,
+    toneMapped: false,
+  });
+  const rightBlinkerMat = new THREE.MeshStandardMaterial({
+    color: 0x452203,
+    emissive: 0xffa500,
+    emissiveIntensity: 0.0,
+    toneMapped: false,
+  });
+
+  // چرخ‌ها
+  const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.14, 18);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.15, 12);
+  rimGeo.rotateZ(Math.PI / 2);
+
+  const rearWheel = new THREE.Group();
+  rearWheel.position.set(0, 0.32, 0.78);
+  rearWheel.add(new THREE.Mesh(wheelGeo, sharedMaterials.rubber));
+  rearWheel.add(new THREE.Mesh(rimGeo, sharedMaterials.rim));
+  group.add(rearWheel);
+
+  const frontSteerPivot = new THREE.Group();
+  frontSteerPivot.position.set(0, 0, -0.78);
+  group.add(frontSteerPivot);
+
+  const frontWheel = new THREE.Group();
+  frontWheel.position.set(0, 0.32, 0);
+  frontWheel.add(new THREE.Mesh(wheelGeo, sharedMaterials.rubber));
+  frontWheel.add(new THREE.Mesh(rimGeo, sharedMaterials.rim));
+  frontSteerPivot.add(frontWheel);
+
+  // دوشاخ جلو، فرمان و چراغ جلو
+  const fork = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.68, 0.08), sharedMaterials.chrome);
+  fork.position.set(0, 0.66, 0.08);
+  fork.rotation.x = 0.28;
+  const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.68, 8), sharedMaterials.darkTrim);
+  handlebar.rotation.z = Math.PI / 2;
+  handlebar.position.set(0, 0.98, 0.16);
+  const frontLamp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.12), hlMat);
+  frontLamp.position.set(0, 0.88, -0.06);
+  frontSteerPivot.add(fork, handlebar, frontLamp);
+
+  // بدنه، باک، زین و اگزوز
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 1.35), sharedMaterials.darkTrim);
+  frame.position.set(0, 0.56, 0.05);
+  frame.castShadow = !isSoftwareGl;
+  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.58), paintMat);
+  tank.position.set(0, 0.82, -0.22);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.68), sharedMaterials.rubber);
+  seat.position.set(0, 0.78, 0.36);
+  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.82, 8), sharedMaterials.chrome);
+  exhaust.rotation.x = Math.PI / 2;
+  exhaust.position.set(0.2, 0.36, 0.58);
+  const tailLamp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.08), tailMat);
+  tailLamp.position.set(0, 0.74, 0.96);
+
+  const lb = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.08), leftBlinkerMat);
+  lb.position.set(-0.18, 0.72, 0.9);
+  const rb = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.08), rightBlinkerMat);
+  rb.position.set(0.18, 0.72, 0.9);
+
+  // راکب با کلاه ایمنی
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.38, 4, 8), jacketMat);
+  torso.position.set(0, 1.15, 0.24);
+  torso.rotation.x = -0.32;
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), helmetMat);
+  helmet.position.set(0, 1.54, 0.08);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.14), visorMat);
+  visor.position.set(0, 1.54, -0.02);
+
+  bodyPivot.add(frame, tank, seat, exhaust, tailLamp, lb, rb, torso, helmet, visor);
+
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: getLightBeamTexture(),
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: headlights !== 'off' ? 0.25 : 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const beamPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 10.5), beamMat);
+  beamPlane.rotation.x = -Math.PI / 2;
+  beamPlane.position.set(0, 0.045, -6.2);
+  beamPlane.visible = headlights !== 'off';
+  group.add(beamPlane);
+
+  addContactShadow(group, 1.0, 2.4, 0.45);
+
+  const wheels = [frontWheel, rearWheel];
+  group.userData = {
+    isMotorcycle: true,
+    wheels,
+    turnSignal,
+    bodyColor: color,
+    isBraking: false,
+    steerAngle: 0,
+    headlightMode: headlights,
+    setTurnSignal(sig) {
+      this.turnSignal = sig;
+    },
+    setBraking(braking) {
+      this.isBraking = !!braking;
+      tailMat.emissiveIntensity = braking ? 2.2 : 0.8;
+    },
+    setHeadlights(mode) {
+      this.headlightMode = mode || 'off';
+      beamPlane.visible = this.headlightMode !== 'off';
+      beamMat.opacity = this.headlightMode === 'off' ? 0 : 0.26;
+    },
+    setPitch(pitchRad) {
+      bodyPivot.rotation.x = pitchRad;
+    },
+    setSteerAngle(rad) {
+      const clamped = Math.max(-0.55, Math.min(0.55, rad || 0));
+      this.steerAngle = clamped;
+      frontSteerPivot.rotation.y = clamped;
+      bodyPivot.rotation.z = -clamped * 0.28;
+    },
+    updateLights(elapsed) {
+      const blinkOn = Math.floor(elapsed * 3.2) % 2 === 0;
+      const showLeft = this.turnSignal === 'left' || this.turnSignal === 'hazard';
+      const showRight = this.turnSignal === 'right' || this.turnSignal === 'hazard';
+      leftBlinkerMat.emissiveIntensity = showLeft && blinkOn ? 1.4 : 0.0;
+      rightBlinkerMat.emissiveIntensity = showRight && blinkOn ? 1.4 : 0.0;
+    },
+    spinWheels(dist) {
+      const angle = dist / 0.32;
+      for (const w of wheels) w.rotation.x -= angle;
+    },
+  };
+  return group;
+}
+
+/**
+ * مدل سه‌بعدی تونل جاده‌ای با سردر بتنی، نوار احتیاط زرد و مشکی و چراغ‌های سقفی داخل تونل
+ */
+export function createTunnelModel(length = 44, roadWidth = 14.0, isSoftwareGl = false) {
+  const group = new THREE.Group();
+  const innerHalfW = roadWidth / 2 + 0.7;
+  const tunnelH = 5.8;
+  const wallThick = 0.85;
+
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, metalness: 0.04 });
+  const innerWallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, metalness: 0.02 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92, metalness: 0.04 });
+  const hazardMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 });
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfde68a, toneMapped: false });
+
+  // دیوارهای جانبی چپ و راست
+  const wallGeo = new THREE.BoxGeometry(wallThick, tunnelH, length);
+  [-innerHalfW - wallThick / 2, innerHalfW + wallThick / 2].forEach((wx) => {
+    const wall = new THREE.Mesh(wallGeo, innerWallMat);
+    wall.position.set(wx, tunnelH / 2, 0);
+    wall.receiveShadow = !isSoftwareGl;
+    group.add(wall);
+  });
+
+  // سقف یکپارچه تونل
+  const ceiling = new THREE.Mesh(
+    new THREE.BoxGeometry(innerHalfW * 2 + wallThick * 2 + 0.4, 0.9, length),
+    roofMat,
+  );
+  ceiling.position.set(0, tunnelH + 0.45, 0);
+  ceiling.castShadow = !isSoftwareGl;
+  group.add(ceiling);
+
+  // سردر ورودی و خروجی تونل به همراه نوار هشدار زرد بالای ورودی
+  const portalGeo = new THREE.BoxGeometry(innerHalfW * 2 + 2.8, 1.45, 0.7);
+  [length / 2, -length / 2].forEach((pz) => {
+    const portal = new THREE.Mesh(portalGeo, concreteMat);
+    portal.position.set(0, tunnelH + 0.45, pz);
+    group.add(portal);
+
+    const hazardStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(innerHalfW * 2 + 0.4, 0.32, 0.78),
+      hazardMat,
+    );
+    hazardStrip.position.set(0, tunnelH - 0.15, pz);
+    group.add(hazardStrip);
+  });
+
+  // چراغ‌های روشنایی سدیم سقفی در طول تونل
+  const lightGeo = new THREE.BoxGeometry(0.95, 0.09, 2.2);
+  for (let lz = length / 2 - 4.5; lz >= -length / 2 + 4.5; lz -= 8.0) {
+    [-innerHalfW * 0.45, innerHalfW * 0.45].forEach((lx) => {
+      const lamp = new THREE.Mesh(lightGeo, lampMat);
+      lamp.position.set(lx, tunnelH - 0.05, lz);
+      group.add(lamp);
+    });
+  }
+
+  return group;
+}
+

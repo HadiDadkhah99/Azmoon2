@@ -43,7 +43,6 @@ const els = {
   feedbackVerdict: document.getElementById('feedback-verdict'),
   feedbackExplanation: document.getElementById('feedback-explanation'),
   btnNext: document.getElementById('btn-next'),
-  btnToggleCam: document.getElementById('btn-toggle-cam'),
   menuOverlay: document.getElementById('menu-overlay'),
   dbCountLabel: document.getElementById('db-count-label'),
   btnStartOfficial: document.getElementById('btn-start-official'),
@@ -157,7 +156,7 @@ function setRenderMode(mode) {
   syncRenderModeUI();
 }
 
-syncRenderModeUI();
+setRenderMode(world.isWebGLAvailable() ? '3d' : '2d');
 
 function updateHud() {
   const total = state.deck.length || 30;
@@ -430,7 +429,6 @@ els.btnRender2d.addEventListener('click', () => setRenderMode('2d'));
 els.btnStartOfficial.addEventListener('click', () => startExam('official'));
 els.btnStartPractice.addEventListener('click', () => startExam('practice'));
 els.btnNext.addEventListener('click', continueDriving);
-els.btnToggleCam.addEventListener('click', () => world.toggleCameraAngle());
 els.btnMute.addEventListener('click', toggleMute);
 els.btnBackMenu.addEventListener('click', returnToMenu);
 els.btnRetry.addEventListener('click', () => startExam(state.mode));

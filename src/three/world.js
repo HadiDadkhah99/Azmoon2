@@ -5,6 +5,7 @@ import {
   createCarModel,
   createEmergencyTriangleModel,
   createHospitalModel,
+  createMotorcycleModel,
   createPedestrianModel,
   createPoliceOfficerModel,
   createRailwayCrossingModel,
@@ -13,6 +14,7 @@ import {
   createTrafficLightModel,
   createTrainModel,
   createTreeModel,
+  createTunnelModel,
 } from './models.js';
 import {
   getCrosswalkTexture,
@@ -112,13 +114,15 @@ export class DrivingWorld {
     this.boostActive = false;
     this.steerInput = 0;
     this.manualLateral = 0;
-    this.cameraAltView = false;
+    this.playerSteerAngle = 0;
     this.yieldWaitTimer = 0;
     this.lastHudSignal = null;
 
     this.waypoints = [];
     this.wpIndex = 0;
     this.questionMeta = [];
+    this.slopeSegs = [];
+    this.tunnelZones = [];
 
     this.dynamicGroup = new THREE.Group();
     this.animatedProps = [];
@@ -133,6 +137,10 @@ export class DrivingWorld {
     this.skyPalette = ATMOSPHERES[0];
     this._envColor = new THREE.Color();
     this._fogColor = new THREE.Color();
+    this._groundColor = new THREE.Color(0x3b4938);
+    this.rainMesh = null;
+    this.snowMesh = null;
+    this._weatherDrops = [];
 
     this._initScene();
   }
@@ -319,6 +327,7 @@ export class DrivingWorld {
     this.scene.add(this.sunLight.target);
 
     this._createEndlessTerrain();
+    this._initWeatherEffects();
 
     this.playerCar = createCarModel({
       color: 0xe2e8f0,
@@ -342,6 +351,73 @@ export class DrivingWorld {
     window.addEventListener('resize', this._onResize);
 
     this._startLoop();
+  }
+
+  _initWeatherEffects() {
+    if (!this.scene) return;
+    // ۱. قطرات باران و طوفان (LineSegments اطراف خودرو)
+    const rainCount = 420;
+    const rainPositions = new Float32Array(rainCount * 6);
+    this._weatherDrops = [];
+    for (let i = 0; i < rainCount; i++) {
+      const rx = (Math.random() - 0.5) * 38;
+      const ry = Math.random() * 18;
+      const rz = (Math.random() - 0.5) * 38;
+      this._weatherDrops.push({ x: rx, y: ry, z: rz, speed: 24 + Math.random() * 10 });
+      const idx = i * 6;
+      rainPositions[idx] = rx;
+      rainPositions[idx + 1] = ry;
+      rainPositions[idx + 2] = rz;
+      rainPositions[idx + 3] = rx;
+      rainPositions[idx + 4] = ry + 0.9;
+      rainPositions[idx + 5] = rz;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xcbd5e1,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    });
+    this.rainMesh = new THREE.LineSegments(rainGeo, rainMat);
+    this.rainMesh.visible = false;
+    this.rainMesh.frustumCulled = false;
+    this.scene.add(this.rainMesh);
+
+    // ۲. دانه‌های برف (Points نرم)
+    const snowCanvas = document.createElement('canvas');
+    snowCanvas.width = 32;
+    snowCanvas.height = 32;
+    const sCtx = snowCanvas.getContext('2d');
+    const sGrad = sCtx.createRadialGradient(16, 16, 1, 16, 16, 15);
+    sGrad.addColorStop(0, 'rgba(255,255,255,1)');
+    sGrad.addColorStop(0.6, 'rgba(241,245,249,0.75)');
+    sGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    sCtx.fillStyle = sGrad;
+    sCtx.fillRect(0, 0, 32, 32);
+    const snowTex = new THREE.CanvasTexture(snowCanvas);
+
+    const snowCount = 340;
+    const snowPositions = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      snowPositions[i * 3] = (Math.random() - 0.5) * 40;
+      snowPositions[i * 3 + 1] = Math.random() * 18;
+      snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 40;
+    }
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+    const snowMat = new THREE.PointsMaterial({
+      map: snowTex,
+      size: 0.36,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.snowMesh = new THREE.Points(snowGeo, snowMat);
+    this.snowMesh.visible = false;
+    this.snowMesh.frustumCulled = false;
+    this.scene.add(this.snowMesh);
   }
 
   _createEndlessTerrain() {
@@ -416,10 +492,17 @@ export class DrivingWorld {
     this.pedestrianActors = [];
     this.obstacleVehicles = [];
     this.skidMarks2d = [];
+    this.slopeSegs = [];
+    this.tunnelZones = [];
     this.brakePitch = 0;
+    this.playerSteerAngle = 0;
     this.activeEnv = 'day';
+    if (this.rainMesh) this.rainMesh.visible = false;
+    if (this.snowMesh) this.snowMesh.visible = false;
+    if (this.groundMesh?.material) this.groundMesh.material.color.setHex(0x3b4938);
     this.playerCar?.userData?.setHeadlights?.('off');
     this.playerCar?.userData?.setPitch?.(0);
+    this.playerCar?.userData?.setSteerAngle?.(0);
   }
 
   _removeTrafficActor(actor) {
@@ -453,12 +536,13 @@ export class DrivingWorld {
     this.carYaw = 0;
     this.speed = 0;
     this.manualLateral = 0;
-    this.cameraAltView = false;
+    this.playerSteerAngle = 0;
     this.yieldWaitTimer = 0;
     this.playerCar.position.copy(this.carPos);
     this.playerCar.rotation.y = 0;
     this.playerCar.userData.setTurnSignal(null);
     this.playerCar.userData.setBraking(false);
+    this.playerCar.userData.setSteerAngle?.(0);
 
     const atmo = ATMOSPHERES[Math.floor(Math.random() * ATMOSPHERES.length)];
     this.skyPalette = atmo;
@@ -505,8 +589,72 @@ export class DrivingWorld {
     this.mode = 'driving';
   }
 
-  _addRoadSlice(parent, startZ, length, lineType = 'dashed', lanes = 2, roadStyle = 'urban') {
-    const width = lanes >= 4 ? 16.5 : ROAD_WIDTH;
+  _createSlopeProfile(slopeType, segLen) {
+    if (!slopeType) return null;
+    const smooth = (t) => {
+      const c = Math.max(0, Math.min(1, t));
+      return c * c * (3 - 2 * c);
+    };
+    const height = 4.6;
+    if (slopeType === 'up') {
+      const zStart = -4;
+      const zPeak = -Math.min(segLen * 0.62, segLen - 22);
+      const zEnd = -segLen + 3;
+      const evalY = (lz) => {
+        if (lz >= zStart || lz <= zEnd) return 0;
+        if (lz >= zPeak) return height * smooth((zStart - lz) / (zStart - zPeak));
+        return height * (1 - smooth((zPeak - lz) / (zPeak - zEnd)));
+      };
+      const evalPitch = (lz) => {
+        const eps = 0.4;
+        const dy = evalY(lz - eps) - evalY(lz + eps);
+        return Math.atan2(dy, eps * 2);
+      };
+      return { type: 'up', segLen, evalY, evalPitch };
+    }
+    // 'down': صعود ملایم در ابتدای قطعه تا قله -22 و سپس سرپایینی محسوس در محدوده سوال (-22 تا -70)
+    const zStart = -2;
+    const zCrest = -22;
+    const zBottom = -Math.min(segLen - 6, 72);
+    const evalY = (lz) => {
+      if (lz >= zStart || lz <= zBottom) return 0;
+      if (lz >= zCrest) return height * smooth((zStart - lz) / (zStart - zCrest));
+      return height * (1 - smooth((zCrest - lz) / (zCrest - zBottom)));
+    };
+    const evalPitch = (lz) => {
+      const eps = 0.4;
+      const dy = evalY(lz - eps) - evalY(lz + eps);
+      return Math.atan2(dy, eps * 2);
+    };
+    return { type: 'down', segLen, evalY, evalPitch };
+  }
+
+  _sampleSlopeAt(wx, wz) {
+    for (const seg of this.slopeSegs) {
+      const pl = worldToLocal(seg.sx, seg.sz, seg.h, wx, wz);
+      if (pl.lz <= 1.0 && pl.lz >= -seg.segLen - 1.0 && Math.abs(pl.lx) <= 13.0) {
+        return {
+          y: seg.evalY(pl.lz),
+          pitch: seg.evalPitch(pl.lz),
+          type: seg.type,
+        };
+      }
+    }
+    return { y: 0, pitch: 0, type: null };
+  }
+
+  _addRoadSlice(
+    parent,
+    startZ,
+    length,
+    lineType = 'dashed',
+    lanes = 2,
+    roadStyle = 'urban',
+    opts = {},
+  ) {
+    const width = opts.customWidth || (lanes >= 4 ? 16.5 : ROAD_WIDTH);
+    const slopeProfile = opts.slopeProfile || null;
+
     this.static2dRefs.push({
       type: 'road',
       obj: parent,
@@ -518,8 +666,24 @@ export class DrivingWorld {
       lineType,
       lanes,
       roadStyle,
+      slopeDir: slopeProfile?.type || null,
     });
-    const roadGeo = new THREE.PlaneGeometry(width, length);
+
+    const segsZ = slopeProfile ? Math.max(24, Math.round(length / 2.2)) : 1;
+    const roadGeo = new THREE.PlaneGeometry(width, length, 1, segsZ);
+    roadGeo.rotateX(-Math.PI / 2);
+    const centerZ = startZ - length / 2;
+
+    if (slopeProfile) {
+      const pos = roadGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const vz = centerZ + pos.getZ(i);
+        pos.setY(i, slopeProfile.evalY(vz));
+      }
+      pos.needsUpdate = true;
+      roadGeo.computeVertexNormals();
+    }
+
     const repeatY = Math.max(1, Math.round(length / 36));
     const roadMat = new THREE.MeshStandardMaterial({
       map: getRoadTexture(lineType, lanes, repeatY),
@@ -527,17 +691,54 @@ export class DrivingWorld {
       metalness: 0.02,
     });
     const road = new THREE.Mesh(roadGeo, roadMat);
-    road.rotation.x = -Math.PI / 2;
-    road.position.set(0, 0.0, startZ - length / 2);
+    road.position.set(0, 0.0, centerZ);
     road.receiveShadow = !this.isSoftwareGl;
     parent.add(road);
 
-    if (roadStyle === 'highway') {
+    if (slopeProfile) {
+      // خاکریز جانبی برای پوشاندن کامل فاصله زیر جاده شیب‌دار
+      const skirtMat = new THREE.MeshStandardMaterial({ color: 0x3b4938, roughness: 0.95 });
+      const curMat = new THREE.MeshStandardMaterial({
+        color: roadStyle === 'highway' ? 0xcbd5e1 : 0x94a3b8,
+        roughness: 0.82,
+      });
+      [-width / 2 - 0.8, width / 2 + 0.8].forEach((cx) => {
+        const curbGeo = new THREE.BoxGeometry(1.6, 0.24, length, 1, 1, segsZ);
+        const cPos = curbGeo.attributes.position;
+        for (let i = 0; i < cPos.count; i++) {
+          const vz = centerZ + cPos.getZ(i);
+          cPos.setY(i, cPos.getY(i) + slopeProfile.evalY(vz));
+        }
+        cPos.needsUpdate = true;
+        curbGeo.computeVertexNormals();
+        const curbMesh = new THREE.Mesh(curbGeo, curMat);
+        curbMesh.position.set(cx, 0.04, centerZ);
+        parent.add(curbMesh);
+      });
+
+      const skirtGeo = new THREE.PlaneGeometry(length, 5.2, segsZ, 1);
+      skirtGeo.rotateY(Math.PI / 2);
+      const sPos = skirtGeo.attributes.position;
+      for (let i = 0; i < sPos.count; i++) {
+        const vz = centerZ + sPos.getZ(i);
+        const topY = slopeProfile.evalY(vz);
+        const isTop = sPos.getY(i) > 0;
+        sPos.setY(i, isTop ? topY + 0.02 : -0.25);
+      }
+      sPos.needsUpdate = true;
+      skirtGeo.computeVertexNormals();
+      [-width / 2 - 1.6, width / 2 + 1.6].forEach((sx, idxSide) => {
+        const sk = new THREE.Mesh(skirtGeo, skirtMat);
+        sk.position.set(sx, 0, centerZ);
+        if (idxSide === 0) sk.rotation.y = Math.PI;
+        parent.add(sk);
+      });
+    } else if (roadStyle === 'highway') {
       const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.35 });
       const railGeo = new THREE.BoxGeometry(0.14, 0.45, length);
       [-width / 2 - 0.5, width / 2 + 0.5].forEach((rx) => {
         const rail = new THREE.Mesh(railGeo, railMat);
-        rail.position.set(rx, 0.45, startZ - length / 2);
+        rail.position.set(rx, 0.45, centerZ);
         parent.add(rail);
       });
     } else {
@@ -545,25 +746,27 @@ export class DrivingWorld {
       const curbGeo = new THREE.BoxGeometry(1.6, 0.16, length);
       [-width / 2 - 0.8, width / 2 + 0.8].forEach((cx) => {
         const curb = new THREE.Mesh(curbGeo, curbMat);
-        curb.position.set(cx, 0.06, startZ - length / 2);
+        curb.position.set(cx, 0.06, centerZ);
         curb.receiveShadow = !this.isSoftwareGl;
         parent.add(curb);
       });
     }
   }
 
-  _decorateRoadside(parent, segStartZ, length, isHighway = false, idx = 0) {
+  _decorateRoadside(parent, segStartZ, length, isHighway = false, idx = 0, slopeProfile = null) {
     const palette = [0x475569, 0x64748b, 0x52525b, 0x3f4f63];
     for (let zOff = 8; zOff < length - 14; zOff += 18) {
       const z = segStartZ - zOff;
+      const yL = slopeProfile ? slopeProfile.evalY(z) : 0;
+      const yR = slopeProfile ? slopeProfile.evalY(z - 6) : 0;
       const sL = 0.9 + ((idx + zOff) % 3) * 0.14;
       const treeL = createTreeModel(sL);
-      treeL.position.set(-ROAD_WIDTH / 2 - 2.6, 0, z);
+      treeL.position.set(-ROAD_WIDTH / 2 - 3.2, yL, z);
       parent.add(treeL);
 
       const sR = 0.95 + ((idx + zOff + 1) % 3) * 0.12;
       const treeR = createTreeModel(sR);
-      treeR.position.set(ROAD_WIDTH / 2 + 2.6, 0, z - 6);
+      treeR.position.set(ROAD_WIDTH / 2 + 3.2, yR, z - 6);
       parent.add(treeR);
 
       this.static2dRefs.push(
@@ -571,7 +774,7 @@ export class DrivingWorld {
         { type: 'tree', obj: treeR, radius: 1.25 * sR },
       );
 
-      if (!isHighway && zOff % 36 === 8) {
+      if (!isHighway && !slopeProfile && zOff % 36 === 8) {
         const bH = 8 + ((idx + zOff) % 4) * 3.2;
         const cL = palette[(idx + zOff) % palette.length];
         const bldgL = createBuildingModel(7, bH, 9, cL);
@@ -621,12 +824,24 @@ export class DrivingWorld {
 
     if (q.scenarioType === 'sign') {
       const isHwy = cfg.roadType === 'highway';
-      const signLineType = cfg.signKey === 'no_overtaking' ? 'double_solid' : 'dashed';
-      this._addRoadSlice(segGroup, 0, SEGMENT_LEN, signLineType, 2, isHwy ? 'highway' : 'urban');
-      this._decorateRoadside(segGroup, 0, SEGMENT_LEN, isHwy, idx);
+      const segLen = cfg.tunnel ? 98 : SEGMENT_LEN;
+      const slopeProfile = cfg.slope ? this._createSlopeProfile(cfg.slope, segLen) : null;
+      if (slopeProfile) {
+        this.slopeSegs.push({ sx, sz, h, ...slopeProfile });
+      }
+      const signLineType = cfg.oneWay
+        ? 'one_way'
+        : cfg.signKey === 'no_overtaking'
+          ? 'double_solid'
+          : 'dashed';
+      this._addRoadSlice(segGroup, 0, segLen, signLineType, 2, isHwy ? 'highway' : 'urban', {
+        slopeProfile,
+      });
+      this._decorateRoadside(segGroup, 0, segLen, isHwy, idx, slopeProfile);
 
+      const signY = slopeProfile ? slopeProfile.evalY(scenarioLocalZ + 2) : 0;
       const sign = createSignPostModel(cfg.signKey, cfg.shape || 'circle', this.isSoftwareGl);
-      sign.position.set(ROAD_WIDTH / 2 + 1.15, 0, scenarioLocalZ + 2);
+      sign.position.set(ROAD_WIDTH / 2 + 1.15, signY, scenarioLocalZ + 2);
       sign.rotation.y = -0.18;
       segGroup.add(sign);
       this.static2dRefs.push({
@@ -650,13 +865,47 @@ export class DrivingWorld {
         });
       }
 
+      if (cfg.tunnel) {
+        const tunnelLen = 40;
+        const tunnelZ = -74;
+        const tunnel = createTunnelModel(tunnelLen, ROAD_WIDTH, this.isSoftwareGl);
+        tunnel.position.set(0, 0, tunnelZ);
+        segGroup.add(tunnel);
+        this.static2dRefs.push({
+          type: 'tunnel',
+          obj: tunnel,
+          lx: 0,
+          lz: 0,
+          width: ROAD_WIDTH + 1.4,
+          length: tunnelLen,
+        });
+        this.tunnelZones.push({
+          sx,
+          sz,
+          h,
+          minZ: tunnelZ - tunnelLen / 2 - 6,
+          maxZ: tunnelZ + tunnelLen / 2 + 16,
+        });
+      }
+
+      if (cfg.motorcycle) {
+        const moto = createMotorcycleModel({
+          color: 0xdc2626,
+          isSoftwareGl: this.isSoftwareGl,
+        });
+        moto.position.set(ROAD_WIDTH / 2 - 1.5, signY, scenarioLocalZ - 3);
+        segGroup.add(moto);
+        this.obstacleVehicles.push({ mesh: moto, radius: 1.0 });
+      }
+
       if (cfg.hospital) {
         this._placeHospitalRoadside(segGroup, scenarioLocalZ - 6);
       }
 
       pushWp(LANE_RIGHT_X, -20);
       const triggerWpIdx = pushWp(LANE_RIGHT_X, stopLocalZ + 2, { questionTriggerIdx: idx });
-      pushWp(LANE_RIGHT_X, -SEGMENT_LEN);
+      pushWp(LANE_RIGHT_X, -segLen);
+      nextCursorLocal = { lx: 0, lz: -segLen };
 
       this.questionMeta[idx] = {
         triggerWpIdx,
@@ -672,15 +921,41 @@ export class DrivingWorld {
         weather: cfg.weather || 'clear',
       };
     } else if (q.scenarioType === 'intersection') {
-      exitTurn = cfg.tram ? 'straight' : this._chooseTurn(h, cfg.playerTurn);
+      const isTJunction = cfg.kind === 't_junction';
+      const isMainVsSide = cfg.kind === 'main_vs_side';
+      const playerIsMain = isMainVsSide && !cfg.yieldForPlayer;
+      const crossIsMain = isMainVsSide && !!cfg.yieldForPlayer;
+
+      if (isTJunction) {
+        const tReq =
+          cfg.playerTurn === 'left' || cfg.playerTurn === 'right'
+            ? cfg.playerTurn
+            : Math.random() < 0.5
+              ? 'left'
+              : 'right';
+        exitTurn = this._chooseTurn(h, tReq);
+      } else {
+        exitTurn = cfg.tram ? 'straight' : this._chooseTurn(h, cfg.playerTurn);
+      }
+
       const turnSignalBefore = exitTurn === 'left' ? 'left' : exitTurn === 'right' ? 'right' : null;
-      const halfBox = 10.0; // نصف عرض صفحه چهارراه (بدون همپوشانی با جاده‌های ورودی و خروجی)
+      const halfBox = 10.0;
+
+      const playerRoadW = playerIsMain ? 16.5 : crossIsMain ? 11.2 : ROAD_WIDTH;
+      const playerLanes = playerIsMain ? 4 : 2;
+      const playerLine = playerIsMain ? 'double_solid' : 'dashed';
+
+      const wingRoadW = crossIsMain ? 16.5 : playerIsMain ? 11.2 : ROAD_WIDTH;
+      const wingLanes = crossIsMain ? 4 : 2;
+      const wingLine = crossIsMain ? 'double_solid' : 'dashed';
 
       // جاده ورودی تا لبه تقاطع (0 تا scenarioLocalZ + halfBox = -40)
-      this._addRoadSlice(segGroup, 0, Math.abs(scenarioLocalZ + halfBox), 'dashed', 2, 'urban');
+      this._addRoadSlice(segGroup, 0, Math.abs(scenarioLocalZ + halfBox), playerLine, playerLanes, 'urban', {
+        customWidth: playerRoadW,
+      });
       this._decorateRoadside(segGroup, 0, 36, false, idx);
 
-      // صفحه تقاطع ۴ طرفه با رنگ یکدست هم‌تراز آسفالت
+      // صفحه تقاطع با رنگ یکدست هم‌تراز آسفالت
       const interMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(halfBox * 2, halfBox * 2),
         new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.88, metalness: 0.02 }),
@@ -691,7 +966,6 @@ export class DrivingWorld {
       segGroup.add(interMesh);
 
       if (cfg.tram || cfg.railway) {
-        // تقاطع هم‌سطح ریل قطار / تراموا
         const railCrossing = createRailwayCrossingModel(halfBox * 2, this.isSoftwareGl);
         railCrossing.position.set(0, 0, scenarioLocalZ);
         segGroup.add(railCrossing);
@@ -704,13 +978,12 @@ export class DrivingWorld {
           width: halfBox * 2 + 28,
         });
       } else {
-        // بال‌های عرضی چپ و راست بیرون از مربع مرکزی (بدون همپوشانی روی هم)
         const wingMat = new THREE.MeshStandardMaterial({
-          map: getRoadTexture('dashed', 2, 1),
+          map: getRoadTexture(wingLine, wingLanes, 1),
           roughness: 0.88,
           metalness: 0.02,
         });
-        const wingGeo = new THREE.PlaneGeometry(ROAD_WIDTH, 28);
+        const wingGeo = new THREE.PlaneGeometry(wingRoadW, 28);
         const leftWing = new THREE.Mesh(wingGeo, wingMat);
         leftWing.rotation.x = -Math.PI / 2;
         leftWing.rotation.z = Math.PI / 2;
@@ -723,50 +996,82 @@ export class DrivingWorld {
         rightWing.position.set(halfBox + 14, 0.0, scenarioLocalZ);
         rightWing.receiveShadow = !this.isSoftwareGl;
         segGroup.add(leftWing, rightWing);
+
+        // جدول کنار بال‌های عرضی
+        const wCurbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
+        const wCurbGeo = new THREE.BoxGeometry(28, 0.16, 1.5);
+        [-halfBox - 14, halfBox + 14].forEach((wx) => {
+          [-wingRoadW / 2 - 0.75, wingRoadW / 2 + 0.75].forEach((wzOff) => {
+            const wc = new THREE.Mesh(wCurbGeo, wCurbMat);
+            wc.position.set(wx, 0.06, scenarioLocalZ + wzOff);
+            segGroup.add(wc);
+          });
+        });
       }
 
-      // بال خروجی مستقیم
-      this._addRoadSlice(segGroup, scenarioLocalZ - halfBox, 28, 'dashed', 2, 'urban');
+      if (isTJunction) {
+        // سه‌راهی واقعی: حذف جاده خروجی روبرو و بستن لبه بالایی تقاطع با جدول، خط سفید و درختان
+        const topCurb = new THREE.Mesh(
+          new THREE.BoxGeometry(halfBox * 2 + 3.2, 0.18, 1.6),
+          new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 }),
+        );
+        topCurb.position.set(0, 0.07, scenarioLocalZ - halfBox - 0.8);
+        const topEdgeLine = new THREE.Mesh(
+          new THREE.PlaneGeometry(halfBox * 2, 0.28),
+          new THREE.MeshBasicMaterial({
+            color: 0xe2e8f0,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -1,
+          }),
+        );
+        topEdgeLine.rotation.x = -Math.PI / 2;
+        topEdgeLine.position.set(0, 0.025, scenarioLocalZ - halfBox + 0.5);
+        segGroup.add(topCurb, topEdgeLine);
+
+        for (let tx = -8; tx <= 8; tx += 8) {
+          const tTree = createTreeModel(1.0);
+          tTree.position.set(tx, 0, scenarioLocalZ - halfBox - 4.4);
+          segGroup.add(tTree);
+          this.static2dRefs.push({ type: 'tree', obj: tTree, radius: 1.25 });
+        }
+        this.static2dRefs.push({
+          type: 'tTopCurb',
+          obj: segGroup,
+          lx: 0,
+          lz: scenarioLocalZ - halfBox - 0.8,
+          width: halfBox * 2 + 3.2,
+        });
+      } else {
+        // بال خروجی مستقیم (فقط در چهارراه و تقاطع غیر سه‌راهی)
+        this._addRoadSlice(segGroup, scenarioLocalZ - halfBox, 28, playerLine, playerLanes, 'urban', {
+          customWidth: playerRoadW,
+        });
+      }
 
       if (exitTurn === 'right') {
-        this._decorateRoadside(
-          (() => {
-            const g = new THREE.Group();
-            g.position.set(halfBox, 0, scenarioLocalZ);
-            g.rotation.y = -Math.PI / 2;
-            segGroup.add(g);
-            return g;
-          })(),
-          0,
-          24,
-          false,
-          idx + 3,
-        );
+        const rightExitGroup = new THREE.Group();
+        rightExitGroup.position.set(halfBox, 0, scenarioLocalZ);
+        rightExitGroup.rotation.y = -Math.PI / 2;
+        segGroup.add(rightExitGroup);
+        this._decorateRoadside(rightExitGroup, 0, 24, false, idx + 3);
         nextHeading = h - Math.PI / 2;
         nextCursorLocal = { lx: halfBox + 28, lz: scenarioLocalZ };
       } else if (exitTurn === 'left') {
-        this._decorateRoadside(
-          (() => {
-            const g = new THREE.Group();
-            g.position.set(-halfBox, 0, scenarioLocalZ);
-            g.rotation.y = Math.PI / 2;
-            segGroup.add(g);
-            return g;
-          })(),
-          0,
-          24,
-          false,
-          idx + 5,
-        );
+        const leftExitGroup = new THREE.Group();
+        leftExitGroup.position.set(-halfBox, 0, scenarioLocalZ);
+        leftExitGroup.rotation.y = Math.PI / 2;
+        segGroup.add(leftExitGroup);
+        this._decorateRoadside(leftExitGroup, 0, 24, false, idx + 5);
         nextHeading = h + Math.PI / 2;
         nextCursorLocal = { lx: -halfBox - 28, lz: scenarioLocalZ };
       } else {
         nextCursorLocal = { lx: 0, lz: scenarioLocalZ - halfBox - 28 };
       }
 
-      // خط ایست با polygonOffset
+      // خط ایست
       const stopLine = new THREE.Mesh(
-        new THREE.PlaneGeometry(ROAD_WIDTH * 0.42, 0.45),
+        new THREE.PlaneGeometry(playerRoadW * 0.42, 0.45),
         new THREE.MeshBasicMaterial({
           color: 0xf8fafc,
           polygonOffset: true,
@@ -786,11 +1091,11 @@ export class DrivingWorld {
             obj: segGroup,
             lx: -halfBox - 14,
             lz: scenarioLocalZ,
-            width: ROAD_WIDTH,
+            width: wingRoadW,
             length: 28,
             rotY: Math.PI / 2,
-            lineType: 'dashed',
-            lanes: 2,
+            lineType: wingLine,
+            lanes: wingLanes,
             roadStyle: 'urban',
           },
           {
@@ -798,11 +1103,11 @@ export class DrivingWorld {
             obj: segGroup,
             lx: halfBox + 14,
             lz: scenarioLocalZ,
-            width: ROAD_WIDTH,
+            width: wingRoadW,
             length: 28,
             rotY: -Math.PI / 2,
-            lineType: 'dashed',
-            lanes: 2,
+            lineType: wingLine,
+            lanes: wingLanes,
             roadStyle: 'urban',
           },
         );
@@ -812,12 +1117,12 @@ export class DrivingWorld {
         obj: segGroup,
         lx: LANE_RIGHT_X,
         lz: scenarioLocalZ + halfBox + 0.5,
-        width: ROAD_WIDTH * 0.42,
+        width: playerRoadW * 0.42,
       });
 
-      if (cfg.kind === 'main_vs_side' && cfg.yieldForPlayer) {
+      if (crossIsMain) {
         const ySign = createSignPostModel('yield', 'inverted_triangle', this.isSoftwareGl);
-        ySign.position.set(ROAD_WIDTH / 2 + 1.1, 0, scenarioLocalZ + halfBox + 0.8);
+        ySign.position.set(playerRoadW / 2 + 1.1, 0, scenarioLocalZ + halfBox + 0.8);
         segGroup.add(ySign);
         this.static2dRefs.push({
           type: 'sign',
@@ -825,11 +1130,21 @@ export class DrivingWorld {
           signKey: 'yield',
           shape: 'inverted_triangle',
         });
+      } else if (playerIsMain) {
+        const pSign = createSignPostModel('priority_road', 'diamond', this.isSoftwareGl);
+        pSign.position.set(playerRoadW / 2 + 1.1, 0, scenarioLocalZ + halfBox + 0.8);
+        segGroup.add(pSign);
+        this.static2dRefs.push({
+          type: 'sign',
+          obj: pSign,
+          signKey: 'priority_road',
+          shape: 'diamond',
+        });
       }
 
       if (cfg.policeOfficer) {
         const officer = createPoliceOfficerModel();
-        officer.position.set(ROAD_WIDTH / 2 + 0.65, 0, scenarioLocalZ + halfBox - 1.2);
+        officer.position.set(playerRoadW / 2 + 0.65, 0, scenarioLocalZ + halfBox - 1.2);
         officer.rotation.y = -0.35;
         segGroup.add(officer);
         this.static2dRefs.push({ type: 'officer', obj: officer });
@@ -839,10 +1154,10 @@ export class DrivingWorld {
       let hasPriorityTraffic = false;
       const shoulderOffset = ROAD_WIDTH / 2 - 1.25;
 
-      // در تقاطع خیابان اصلی/فرعی یا سه‌راهی، گاهی خودروی مسیر اصلی را پلیس یا آمبولانس قرار بدهیم
       const allowRandomEmergencyCross =
-        (cfg.kind === 'main_vs_side' || cfg.kind === 't_junction') && Math.random() < 0.45;
+        (crossIsMain || isTJunction) && !cfg.motorcycle && Math.random() < 0.14;
       const randomEmergType = Math.random() < 0.5 ? 'police' : 'ambulance';
+      const crossHasPriority = isMainVsSide ? !!cfg.yieldForPlayer : true;
 
       if (cfg.tram) {
         const train = createTrainModel(this.isSoftwareGl);
@@ -867,13 +1182,20 @@ export class DrivingWorld {
           (cfg.kind === 'emergency' && cfg.rightCar) || allowRandomEmergencyCross;
         const emergKind =
           cfg.kind === 'emergency' ? cfg.emergencyType || 'police' : randomEmergType;
-        const rCar = createCarModel({
-          color: isRightEmerg ? 0xf8fafc : carColors[0],
-          isEmergency: isRightEmerg,
-          emergencyType: isRightEmerg ? emergKind : null,
-          isSoftwareGl: this.isSoftwareGl,
-          turnSignal: cfg.rightCarTurn || null,
-        });
+        const useMoto = !!cfg.motorcycle && !isRightEmerg && !cfg.frontCar;
+        const rCar = useMoto
+          ? createMotorcycleModel({
+              color: 0xdc2626,
+              isSoftwareGl: this.isSoftwareGl,
+              turnSignal: cfg.rightCarTurn || null,
+            })
+          : createCarModel({
+              color: isRightEmerg ? 0xf8fafc : carColors[0],
+              isEmergency: isRightEmerg,
+              emergencyType: isRightEmerg ? emergKind : null,
+              isSoftwareGl: this.isSoftwareGl,
+              turnSignal: cfg.rightCarTurn || null,
+            });
         rCar.rotation.y = Math.PI / 2;
         rCar.position.set(halfBox + 2.5, 0, scenarioLocalZ - 2.3);
         segGroup.add(rCar);
@@ -883,32 +1205,38 @@ export class DrivingWorld {
           dir: new THREE.Vector3(-1, 0, 0),
           speed: isRightEmerg ? 13.0 : 11.0,
           active: false,
-          hasPriority: true,
+          hasPriority: crossHasPriority,
+          waitForPlayerToClear: !crossHasPriority,
           junctionType: 'rightCar',
           scenarioLocalZ,
           halfBox,
-          pullOverWing: exitTurn === 'left' ? 'negX' : null,
+          pullOverWing: crossHasPriority && exitTurn === 'left' ? 'negX' : null,
           pullOverStartZ: scenarioLocalZ - 2.3,
           pullOverShoulderZ: scenarioLocalZ - shoulderOffset,
           pullOverStartX: -halfBox - 1.0,
           pullOverParkX: -halfBox - 14.5,
         });
-        hasPriorityTraffic = true;
+        if (crossHasPriority) hasPriorityTraffic = true;
       }
 
       if (cfg.leftCar) {
-        const isEmerg = cfg.kind === 'emergency' || !!cfg.policeOfficer;
-        const emergKind = cfg.policeOfficer
-          ? 'police'
-          : cfg.emergencyType || 'ambulance';
+        const isEmerg = cfg.kind === 'emergency';
+        const emergKind = cfg.emergencyType || 'ambulance';
         const leftPriority = isEmerg;
-        const lCar = createCarModel({
-          color: isEmerg ? 0xf8fafc : carColors[1],
-          isEmergency: isEmerg,
-          emergencyType: isEmerg ? emergKind : null,
-          isSoftwareGl: this.isSoftwareGl,
-          turnSignal: cfg.leftCarTurn || null,
-        });
+        const useMoto = !!cfg.motorcycle && !isEmerg && !cfg.rightCar && !cfg.crossCar && !cfg.frontCar;
+        const lCar = useMoto
+          ? createMotorcycleModel({
+              color: 0x2563eb,
+              isSoftwareGl: this.isSoftwareGl,
+              turnSignal: cfg.leftCarTurn || null,
+            })
+          : createCarModel({
+              color: isEmerg ? 0xf8fafc : carColors[1],
+              isEmergency: isEmerg,
+              emergencyType: isEmerg ? emergKind : null,
+              isSoftwareGl: this.isSoftwareGl,
+              turnSignal: cfg.leftCarTurn || null,
+            });
         lCar.rotation.y = -Math.PI / 2;
         lCar.position.set(-halfBox - 2.5, 0, scenarioLocalZ + 2.3);
         segGroup.add(lCar);
@@ -932,13 +1260,20 @@ export class DrivingWorld {
         if (leftPriority) hasPriorityTraffic = true;
       }
 
-      if (cfg.frontCar) {
-        const fCar = createCarModel({
-          color: carColors[2],
-          isTaxi: true,
-          isSoftwareGl: this.isSoftwareGl,
-          turnSignal: cfg.frontCarTurn || null,
-        });
+      if (cfg.frontCar && !isTJunction) {
+        const useMoto = !!cfg.motorcycle;
+        const fCar = useMoto
+          ? createMotorcycleModel({
+              color: 0x0ea5e9,
+              isSoftwareGl: this.isSoftwareGl,
+              turnSignal: cfg.frontCarTurn || null,
+            })
+          : createCarModel({
+              color: carColors[2],
+              isTaxi: true,
+              isSoftwareGl: this.isSoftwareGl,
+              turnSignal: cfg.frontCarTurn || null,
+            });
         fCar.rotation.y = Math.PI;
         fCar.position.set(-LANE_RIGHT_X, 0, scenarioLocalZ - halfBox - 2.5);
         segGroup.add(fCar);
@@ -1003,72 +1338,57 @@ export class DrivingWorld {
         scenarioLocalZ,
         stopLocalZ: scenarioLocalZ + halfBox + 2.2,
         scenarioType: 'intersection',
+        isTJunction,
         exitTurn,
         halfBox,
         hasRailway: !!(cfg.tram || cfg.railway),
         hasTram: !!cfg.tram,
         yieldWait: hasPriorityTraffic ? 0.5 : 0,
+        timeOfDay: cfg.timeOfDay || 'day',
+        weather: cfg.weather || 'clear',
       };
     } else if (q.scenarioType === 'roundabout') {
       exitTurn = this._chooseTurn(h, cfg.exitTurn);
       const rbZ = scenarioLocalZ;
       const plazaR = 15.0;
+      const armLen = 18.0;
 
-      // جاده ورودی دقیقاً تا لبه دایره میدان (بدون همپوشانی زیر صفحه میدان)
-      this._addRoadSlice(segGroup, 0, Math.abs(rbZ + plazaR), 'dashed', 2, 'urban');
+      // جاده ورودی دقیقاً تا ابتدای بازوی یکپارچه میدان
+      this._addRoadSlice(segGroup, 0, Math.abs(rbZ + armLen), 'dashed', 2, 'urban');
       this._decorateRoadside(segGroup, 0, 32, false, idx);
 
-      const plaza = new THREE.Mesh(
-        new THREE.CircleGeometry(plazaR + 0.5, 44),
-        new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.88, metalness: 0.02 }),
-      );
-      plaza.rotation.x = -Math.PI / 2;
-      plaza.position.set(0, 0.0, rbZ);
-      plaza.receiveShadow = !this.isSoftwareGl;
-      segGroup.add(plaza);
-
-      const island = new THREE.Mesh(
-        new THREE.CylinderGeometry(5.4, 5.6, 0.36, 32),
-        new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.85 }),
-      );
-      island.position.set(0, 0.18, rbZ);
-      segGroup.add(island);
-
-      const monument = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.65, 1.0, 3.6, 8),
-        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.4 }),
-      );
-      monument.position.set(0, 2.0, rbZ);
-      segGroup.add(monument);
+      // صفحه آسفالت، جدول دور و خط‌کشی یکپارچه میدان
+      this._buildUnifiedRoundabout(segGroup, rbZ, plazaR, armLen, 5.5);
 
       const rbSign = createSignPostModel('roundabout_sign', 'circle', this.isSoftwareGl);
-      rbSign.position.set(ROAD_WIDTH / 2 + 1.1, 0, rbZ + plazaR + 1.0);
+      rbSign.position.set(ROAD_WIDTH / 2 + 1.1, 0, rbZ + armLen - 0.5);
       segGroup.add(rbSign);
       this.static2dRefs.push(
-        { type: 'roundabout', obj: segGroup, lx: 0, lz: rbZ, plazaR, islandR: 5.5 },
+        { type: 'roundabout', obj: segGroup, lx: 0, lz: rbZ, plazaR, armLen, islandR: 5.5 },
         { type: 'sign', obj: rbSign, signKey: 'roundabout_sign', shape: 'circle' },
       );
 
-      // جاده‌های خروجی از لبه بیرونی میدان
-      this._addRoadSlice(segGroup, rbZ - plazaR, 26, 'dashed', 2, 'urban');
+      // جاده‌های خروجی از انتهای بازوهای میدان
+      const exitLen = 23.0;
+      this._addRoadSlice(segGroup, rbZ - armLen, exitLen, 'dashed', 2, 'urban');
       if (exitTurn === 'right') {
         const rExit = new THREE.Group();
-        rExit.position.set(plazaR, 0, rbZ);
+        rExit.position.set(armLen, 0, rbZ);
         rExit.rotation.y = -Math.PI / 2;
-        this._addRoadSlice(rExit, 0, 26, 'dashed', 2, 'urban');
+        this._addRoadSlice(rExit, 0, exitLen, 'dashed', 2, 'urban');
         segGroup.add(rExit);
         nextHeading = h - Math.PI / 2;
-        nextCursorLocal = { lx: plazaR + 26, lz: rbZ };
+        nextCursorLocal = { lx: armLen + exitLen, lz: rbZ };
       } else if (exitTurn === 'left') {
         const lExit = new THREE.Group();
-        lExit.position.set(-plazaR, 0, rbZ);
+        lExit.position.set(-armLen, 0, rbZ);
         lExit.rotation.y = Math.PI / 2;
-        this._addRoadSlice(lExit, 0, 26, 'dashed', 2, 'urban');
+        this._addRoadSlice(lExit, 0, exitLen, 'dashed', 2, 'urban');
         segGroup.add(lExit);
         nextHeading = h + Math.PI / 2;
-        nextCursorLocal = { lx: -plazaR - 26, lz: rbZ };
+        nextCursorLocal = { lx: -armLen - exitLen, lz: rbZ };
       } else {
-        nextCursorLocal = { lx: 0, lz: rbZ - plazaR - 26 };
+        nextCursorLocal = { lx: 0, lz: rbZ - armLen - exitLen };
       }
 
       if (cfg.circulatingCar) {
@@ -1077,15 +1397,17 @@ export class DrivingWorld {
           isSoftwareGl: this.isSoftwareGl,
           turnSignal: 'left',
         });
-        const startAngle = 2.85;
-        const waitAngle = 2.18;
-        const orbitRadius = 8.4;
+        const startAngle = 2.95;
+        const waitAngle = 2.22;
+        // دقیقاً در مرکز لاین داخلی میدان (بین ۵.۷۵ تا ۱۰.۰۵ متر)
+        const orbitRadius = 7.85;
         cCar.position.set(
           Math.cos(startAngle) * orbitRadius,
           0,
           rbZ + Math.sin(startAngle) * orbitRadius,
         );
         cCar.rotation.y = -startAngle;
+        cCar.userData?.setSteerAngle?.(0.28);
         segGroup.add(cCar);
         this.animatedProps.push({
           type: 'orbit',
@@ -1107,33 +1429,76 @@ export class DrivingWorld {
       }
 
       pushWp(LANE_RIGHT_X, -20);
-      const triggerWpIdx = pushWp(LANE_RIGHT_X, rbZ + plazaR + 1.5, {
+      const triggerWpIdx = pushWp(LANE_RIGHT_X, rbZ + armLen + 0.5, {
         questionTriggerIdx: idx,
         turnSignal: exitTurn === 'right' ? 'right' : 'left',
       });
 
-      const ringR = 9.6;
-      const startTheta = Math.PI * 0.42;
-      let endTheta = -Math.PI * 0.42;
-      if (exitTurn === 'right') endTheta = -Math.PI * 0.04;
-      else if (exitTurn === 'left') endTheta = -Math.PI * 0.92;
+      const smoothstep = (t) => {
+        const c = Math.max(0, Math.min(1, t));
+        return c * c * (3 - 2 * c);
+      };
 
-      const steps = exitTurn === 'right' ? 12 : exitTurn === 'left' ? 24 : 18;
-      for (let s = 1; s <= steps; s++) {
-        const t = s / steps;
-        const theta = startTheta + (endTheta - startTheta) * t;
-        const lx = Math.cos(theta) * ringR;
-        const lz = rbZ + Math.sin(theta) * ringR;
-        const sig = t > 0.68 ? 'right' : exitTurn === 'right' ? 'right' : 'left';
-        pushWp(lx, lz, { turnSignal: sig, speedScale: 0.64 });
-      }
+      // مسیر نرم و اصولی داخل لاین‌های میدان (بدون راه رفتن روی خط‌چین جداکننده!)
+      pushWp(LANE_RIGHT_X, rbZ + 14.8, {
+        turnSignal: exitTurn === 'right' ? 'right' : 'left',
+        speedScale: 0.68,
+      });
+
+      const innerLaneR = 7.85; // مرکز لاین داخلی
+      const outerLaneR = 12.25; // مرکز لاین بیرونی
+      const startTheta = 1.37;
 
       if (exitTurn === 'right') {
-        pushWp(plazaR + 26, rbZ + LANE_RIGHT_X, { turnSignal: null });
-      } else if (exitTurn === 'left') {
-        pushWp(-plazaR - 26, rbZ - LANE_RIGHT_X, { turnSignal: null });
+        // گردش به راست: تماماً در مرکز لاین بیرونی (۱۲.۲۵ متر)
+        const endTheta = 0.20;
+        const steps = 14;
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const theta = startTheta + (endTheta - startTheta) * t;
+          pushWp(Math.cos(theta) * outerLaneR, rbZ + Math.sin(theta) * outerLaneR, {
+            turnSignal: 'right',
+            speedScale: 0.64,
+          });
+        }
+        pushWp(15.2, rbZ + LANE_RIGHT_X, { turnSignal: 'right', speedScale: 0.72 });
+        pushWp(armLen + exitLen, rbZ + LANE_RIGHT_X, { turnSignal: null });
+      } else if (exitTurn === 'straight') {
+        // عبور مستقیم: ورود به مرکز لاین داخلی (۷.۸۵)، گردش هموار و سپس خروج به لاین بیرونی
+        const endTheta = -1.37;
+        const steps = 22;
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const theta = startTheta + (endTheta - startTheta) * t;
+          let r = innerLaneR;
+          if (t < 0.28) r = THREE.MathUtils.lerp(12.0, innerLaneR, smoothstep(t / 0.28));
+          else if (t > 0.72) r = THREE.MathUtils.lerp(innerLaneR, 12.0, smoothstep((t - 0.72) / 0.28));
+          const sig = t > 0.68 ? 'right' : 'left';
+          pushWp(Math.cos(theta) * r, rbZ + Math.sin(theta) * r, {
+            turnSignal: sig,
+            speedScale: 0.62,
+          });
+        }
+        pushWp(LANE_RIGHT_X, rbZ - 15.2, { turnSignal: 'right', speedScale: 0.72 });
+        pushWp(LANE_RIGHT_X, rbZ - armLen - exitLen, { turnSignal: null });
       } else {
-        pushWp(LANE_RIGHT_X, rbZ - plazaR - 26, { turnSignal: null });
+        // گردش به چپ: ورود به مرکز لاین داخلی (۷.۸۵) و گردش کامل، سپس خروج با راهنمای راست
+        const endTheta = -Math.PI + 0.20;
+        const steps = 30;
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const theta = startTheta + (endTheta - startTheta) * t;
+          let r = innerLaneR;
+          if (t < 0.22) r = THREE.MathUtils.lerp(12.0, innerLaneR, smoothstep(t / 0.22));
+          else if (t > 0.78) r = THREE.MathUtils.lerp(innerLaneR, 12.0, smoothstep((t - 0.78) / 0.22));
+          const sig = t > 0.72 ? 'right' : 'left';
+          pushWp(Math.cos(theta) * r, rbZ + Math.sin(theta) * r, {
+            turnSignal: sig,
+            speedScale: 0.62,
+          });
+        }
+        pushWp(-15.2, rbZ - LANE_RIGHT_X, { turnSignal: 'right', speedScale: 0.72 });
+        pushWp(-armLen - exitLen, rbZ - LANE_RIGHT_X, { turnSignal: null });
       }
 
       this.questionMeta[idx] = {
@@ -1142,15 +1507,39 @@ export class DrivingWorld {
         sz,
         h,
         scenarioLocalZ: rbZ,
-        stopLocalZ: rbZ + plazaR + 1.5,
+        stopLocalZ: rbZ + armLen + 0.5,
         scenarioType: 'roundabout',
         plazaR,
         islandR: 5.5,
         yieldWait: cfg.circulatingCar ? 0.35 : 0,
+        timeOfDay: cfg.timeOfDay || 'day',
+        weather: cfg.weather || 'clear',
       };
     } else if (q.scenarioType === 'traffic_light') {
-      this._addRoadSlice(segGroup, 0, SEGMENT_LEN, 'solid', 2, 'urban');
+      const tlLineType = cfg.oneWay ? 'one_way' : 'solid';
+      this._addRoadSlice(segGroup, 0, SEGMENT_LEN, tlLineType, 2, 'urban');
       this._decorateRoadside(segGroup, 0, SEGMENT_LEN, false, idx);
+
+      if (cfg.oneWay) {
+        const owSign = createSignPostModel('one_way', 'rect', this.isSoftwareGl);
+        owSign.position.set(ROAD_WIDTH / 2 + 1.1, 0, -22);
+        segGroup.add(owSign);
+        this.static2dRefs.push({ type: 'sign', obj: owSign, signKey: 'one_way', shape: 'rect' });
+      }
+
+      if (cfg.railway) {
+        const railCrossing = createRailwayCrossingModel(ROAD_WIDTH, this.isSoftwareGl);
+        railCrossing.position.set(0, 0, scenarioLocalZ - 4.5);
+        segGroup.add(railCrossing);
+        this.railwayCrossings.push(railCrossing);
+        this.static2dRefs.push({
+          type: 'railway',
+          obj: railCrossing,
+          lx: 0,
+          lz: 0,
+          width: ROAD_WIDTH + 26,
+        });
+      }
 
       const zebra = new THREE.Mesh(
         new THREE.PlaneGeometry(ROAD_WIDTH, 4.2),
@@ -1183,6 +1572,25 @@ export class DrivingWorld {
         },
         { type: 'trafficLight', obj: tLight },
       );
+
+      if (cfg.motorcycle) {
+        const moto = createMotorcycleModel({
+          color: 0xf97316,
+          isSoftwareGl: this.isSoftwareGl,
+          headlights: cfg.timeOfDay === 'night' ? 'low' : 'off',
+        });
+        moto.position.set(LANE_RIGHT_X + 2.2, 0, scenarioLocalZ + 7.2);
+        segGroup.add(moto);
+        this.trafficActors.push({
+          mesh: moto,
+          questionIdx: idx,
+          dir: new THREE.Vector3(0, 0, -1),
+          speed: 12.0,
+          active: false,
+          hasPriority: false,
+          waitForPlayerToClear: true,
+        });
+      }
 
       if (cfg.pedestrians) {
         const ped1 = createPedestrianModel(0x38bdf8);
@@ -1229,54 +1637,118 @@ export class DrivingWorld {
         lightState: cfg.lightState || 'red',
         trafficLightObj: tLight,
         hardBrake: !!cfg.hardBrake,
+        timeOfDay: cfg.timeOfDay || 'day',
+        weather: cfg.weather || 'clear',
       };
     } else if (q.scenarioType === 'highway') {
       const hwyScenarioZ = -42;
-      const lineType = cfg.lineType || 'dashed';
-      const lanes = cfg.highwayType === 'freeway' || cfg.highwayType === 'highway' ? 4 : 2;
-      const hasOncoming = !!cfg.oncomingCar;
+      const isOneWay = !!cfg.oneWay;
+      const lineType = isOneWay ? 'one_way' : cfg.lineType || 'dashed';
+      const lanes = !isOneWay && (cfg.highwayType === 'freeway' || cfg.highwayType === 'highway') ? 4 : 2;
+      const hasOncoming = !isOneWay && !!cfg.oncomingCar;
       const isSolidZone = lineType === 'solid' || lineType === 'double_solid';
       const needDelayedOvertake = !!cfg.carAhead && (isSolidZone || hasOncoming);
       const solidPartLen = 82;
-      const hwyLen = needDelayedOvertake ? 152 : 96;
+      const hwyLen = needDelayedOvertake ? 204 : 150;
+
+      const slopeProfile = cfg.slope ? this._createSlopeProfile(cfg.slope, hwyLen) : null;
+      if (slopeProfile) {
+        this.slopeSegs.push({ sx, sz, h, ...slopeProfile });
+      }
 
       if (needDelayedOvertake && isSolidZone) {
-        // بخش اول دارای خط ممتد یا دو خط ممتد است (سبقت ممنوع) و پس از آن خط مقطع شروع می‌شود
-        this._addRoadSlice(segGroup, 0, solidPartLen, lineType, lanes, 'highway');
-        this._addRoadSlice(segGroup, -solidPartLen, hwyLen - solidPartLen, 'dashed', lanes, 'highway');
+        this._addRoadSlice(segGroup, 0, solidPartLen, lineType, lanes, 'highway', { slopeProfile });
+        this._addRoadSlice(segGroup, -solidPartLen, hwyLen - solidPartLen, 'dashed', lanes, 'highway', {
+          slopeProfile,
+        });
       } else {
-        this._addRoadSlice(segGroup, 0, hwyLen, lineType, lanes, 'highway');
+        this._addRoadSlice(segGroup, 0, hwyLen, lineType, lanes, 'highway', { slopeProfile });
       }
-      this._decorateRoadside(segGroup, 0, hwyLen, true, idx);
+      this._decorateRoadside(segGroup, 0, hwyLen, true, idx, slopeProfile);
 
-      // در بزرگراه ۴ خطه (جداکننده دوبل زرد وسط)، هر دو خط رفت در سمت راست قرار دارند (+5.1 و +1.9)
-      const rightLaneX = lanes >= 4 && cfg.carAhead ? 5.1 : LANE_RIGHT_X;
+      if (isOneWay) {
+        const owSign = createSignPostModel('one_way', 'rect', this.isSoftwareGl);
+        owSign.position.set(ROAD_WIDTH / 2 + 1.15, 0, hwyScenarioZ + 1.5);
+        segGroup.add(owSign);
+        this.static2dRefs.push({ type: 'sign', obj: owSign, signKey: 'one_way', shape: 'rect' });
+      }
+
+      if (cfg.tunnel) {
+        const tunnelLen = 46;
+        const tunnelZ = -58;
+        const roadW = lanes >= 4 ? 16.5 : ROAD_WIDTH;
+        const tunnel = createTunnelModel(tunnelLen, roadW, this.isSoftwareGl);
+        tunnel.position.set(0, 0, tunnelZ);
+        segGroup.add(tunnel);
+        this.static2dRefs.push({
+          type: 'tunnel',
+          obj: tunnel,
+          lx: 0,
+          lz: 0,
+          width: roadW + 1.4,
+          length: tunnelLen,
+        });
+        this.tunnelZones.push({
+          sx,
+          sz,
+          h,
+          minZ: tunnelZ - tunnelLen / 2 - 6,
+          maxZ: tunnelZ + tunnelLen / 2 + 16,
+        });
+      }
+
+      const isMultiLaneSameDir = lanes >= 4 || isOneWay;
+      const rightLaneX = lanes >= 4 ? 5.1 : LANE_RIGHT_X;
       const passLaneX = lanes >= 4 ? 1.9 : -LANE_RIGHT_X;
+      const useOpenLaneBypass = !!cfg.carAhead && isMultiLaneSameDir && !hasOncoming && !cfg.overtakingCar;
       const canOvertakeImmediately =
-        !!cfg.carAhead && !hasOncoming && (lineType === 'dashed' || lineType === 'solid_and_dashed');
+        !!cfg.carAhead &&
+        !isMultiLaneSameDir &&
+        !hasOncoming &&
+        (lineType === 'dashed' || lineType === 'solid_and_dashed');
       let aheadActor = null;
       let oncomingActor = null;
 
       if (cfg.carAhead) {
-        const aheadCar = createCarModel({
-          color: 0x3b82f6,
-          isSoftwareGl: this.isSoftwareGl,
-          headlights: cfg.timeOfDay === 'night' ? 'low' : cfg.weather === 'fog' ? 'fog' : 'off',
-        });
-        aheadCar.position.set(rightLaneX, 0, hwyScenarioZ + 2.0);
+        const isStoppedAhead = canOvertakeImmediately && idx % 2 === 0 && !cfg.motorcycle;
+        const aheadZ = canOvertakeImmediately ? hwyScenarioZ - 7.0 : hwyScenarioZ + 2.0;
+        const aheadY = slopeProfile ? slopeProfile.evalY(aheadZ) : 0;
+        const aheadCar = cfg.motorcycle
+          ? createMotorcycleModel({
+              color: 0xdc2626,
+              isSoftwareGl: this.isSoftwareGl,
+              headlights: cfg.timeOfDay === 'night' ? 'low' : 'off',
+            })
+          : createCarModel({
+              color: 0x3b82f6,
+              isSoftwareGl: this.isSoftwareGl,
+              headlights: cfg.timeOfDay === 'night' ? 'low' : cfg.weather === 'fog' ? 'fog' : 'off',
+              turnSignal: isStoppedAhead ? 'hazard' : null,
+            });
+        aheadCar.position.set(rightLaneX, aheadY, aheadZ);
+        if (slopeProfile) aheadCar.userData?.setPitch?.(slopeProfile.evalPitch(aheadZ));
         segGroup.add(aheadCar);
 
-        this.obstacleVehicles.push({ mesh: aheadCar, radius: 2.05 });
+        this.obstacleVehicles.push({ mesh: aheadCar, radius: cfg.motorcycle ? 1.0 : 1.55 });
+
+        const aheadSpeed = useOpenLaneBypass
+          ? 7.5
+          : canOvertakeImmediately
+            ? isStoppedAhead
+              ? 0
+              : 2.3
+            : 11.5;
 
         aheadActor = {
           mesh: aheadCar,
           questionIdx: idx,
           dir: new THREE.Vector3(0, 0, -1),
-          speed: canOvertakeImmediately ? 5.0 : 11.5,
-          slowSpeedAfterGate: needDelayedOvertake ? 5.5 : null,
+          speed: aheadSpeed,
+          slowSpeedAfterGate: needDelayedOvertake ? 2.5 : null,
           gateLocalZ: needDelayedOvertake ? -solidPartLen : null,
           keepAhead: false,
           active: false,
+          slopeProfile,
         };
         this.trafficActors.push(aheadActor);
       }
@@ -1293,24 +1765,27 @@ export class DrivingWorld {
           mesh: passCar,
           questionIdx: idx,
           dir: new THREE.Vector3(0, 0, -1),
-          speed: 25.5,
+          speed: 23.0,
           active: false,
           isOvertaker: true,
           mergeStartZ: hwyScenarioZ - 8.0,
-          mergeEndZ: hwyScenarioZ - 28.0,
+          mergeEndZ: hwyScenarioZ - 32.0,
           mergeFromX: -LANE_RIGHT_X,
           mergeToX: LANE_RIGHT_X,
+          slopeProfile,
         });
       }
 
       if (hasOncoming) {
+        const onZ = hwyScenarioZ - 46.0;
+        const onY = slopeProfile ? slopeProfile.evalY(onZ) : 0;
         const onCar = createCarModel({
           color: 0xf1f5f9,
           isSoftwareGl: this.isSoftwareGl,
           headlights: cfg.timeOfDay === 'night' ? 'low' : 'off',
         });
         onCar.rotation.y = Math.PI;
-        onCar.position.set(-LANE_RIGHT_X, 0, hwyScenarioZ - 46.0);
+        onCar.position.set(-LANE_RIGHT_X, onY, onZ);
         segGroup.add(onCar);
         oncomingActor = {
           mesh: onCar,
@@ -1319,12 +1794,32 @@ export class DrivingWorld {
           speed: 15.5,
           active: false,
           isOncoming: true,
+          slopeProfile,
         };
         this.trafficActors.push(oncomingActor);
       }
 
-      const approachTargetX = cfg.overtakingCar ? LANE_RIGHT_X + 0.55 : rightLaneX;
-      pushWp(approachTargetX, -18, { noCrossCenter: isSolidZone });
+      const approachTargetX = useOpenLaneBypass
+        ? passLaneX
+        : cfg.overtakingCar
+          ? LANE_RIGHT_X + 0.55
+          : cfg.carAhead
+            ? rightLaneX
+            : LANE_RIGHT_X;
+
+      if (useOpenLaneBypass) {
+        // در جاده دو لاین هم‌جهت یا یک‌طرفه، از ابتدا وارد لاین باز می‌شویم و بدون توقف پشت خودروی سمت راست مستقیم عبور می‌کنیم
+        for (let s = 1; s <= 6; s++) {
+          const t = s / 6;
+          const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
+          pushWp(THREE.MathUtils.lerp(LANE_RIGHT_X, passLaneX, ease), -8 - 14 * t, {
+            turnSignal: t < 0.75 ? 'left' : null,
+          });
+        }
+      } else {
+        pushWp(approachTargetX, -18, { noCrossCenter: isSolidZone });
+      }
+
       const triggerWpIdx = pushWp(approachTargetX, hwyScenarioZ + 12.0, {
         questionTriggerIdx: idx,
         noCrossCenter: isSolidZone,
@@ -1332,49 +1827,66 @@ export class DrivingWorld {
 
       const overtakeGateLocalZ = needDelayedOvertake ? -solidPartLen : undefined;
 
-      if (cfg.carAhead && (canOvertakeImmediately || needDelayedOvertake)) {
+      if (useOpenLaneBypass) {
+        pushWp(passLaneX, hwyScenarioZ - 46.0, { turnSignal: null });
+        for (let s = 1; s <= 8; s++) {
+          const t = s / 8;
+          const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
+          pushWp(THREE.MathUtils.lerp(passLaneX, LANE_RIGHT_X, ease), -110 - 24 * t, {
+            turnSignal: null,
+          });
+        }
+      } else if (cfg.carAhead && (canOvertakeImmediately || needDelayedOvertake)) {
         let startZ = hwyScenarioZ + 10.0;
+        let shiftLen = 20.0;
         if (needDelayedOvertake) {
-          // ابتدا در بخش خط ممتد یا در انتظار عبور خودروی روبرو، در لاین راست پشت خودروی جلویی می‌ماند
-          pushWp(rightLaneX, -56.0, {
+          pushWp(rightLaneX, -58.0, {
             turnSignal: null,
             speedScale: 0.72,
             noCrossCenter: isSolidZone,
           });
-          pushWp(rightLaneX, -solidPartLen, {
+          pushWp(rightLaneX, -solidPartLen - 2.0, {
             turnSignal: null,
             speedScale: 0.72,
             noCrossCenter: isSolidZone,
           });
-          startZ = -solidPartLen - 2.0;
+          startZ = -solidPartLen - 10.0;
+          shiftLen = 26.0;
         }
 
-        // منحنی S شکل بسیار نرم با گام‌های ریز برای سبقت در بخش خط مقطع
-        const shiftLen = 19.0;
-        for (let s = 1; s <= 10; s++) {
-          const t = s / 10;
+        pushWp(rightLaneX, startZ, {
+          turnSignal: 'left',
+          speedScale: needDelayedOvertake ? 0.84 : 0.96,
+          isOvertake: true,
+          isOvertakeStart: needDelayedOvertake,
+        });
+
+        for (let s = 1; s <= 14; s++) {
+          const t = s / 14;
           const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
           pushWp(
             THREE.MathUtils.lerp(rightLaneX, passLaneX, ease),
             startZ - shiftLen * t,
             {
               turnSignal: 'left',
-              speedScale: 1.28,
-              isOvertakeStart: needDelayedOvertake && s === 1,
+              speedScale: 0.98,
+              isOvertake: true,
             },
           );
         }
-        // حرکت مستقیم در لاین سبقت کنار و جلوتر از خودرو
-        pushWp(passLaneX, startZ - shiftLen - 14.0, { turnSignal: null, speedScale: 1.32 });
-        // بازگشت نرم به لاین راست
-        const backStartZ = startZ - shiftLen - 14.0;
-        for (let s = 1; s <= 10; s++) {
-          const t = s / 10;
+
+        const passEndZ = startZ - shiftLen - 22.0;
+        pushWp(passLaneX, passEndZ, { turnSignal: null, speedScale: 1.02, isOvertake: true });
+        const mergePreviewZ = passEndZ - 6.0;
+        pushWp(passLaneX, mergePreviewZ, { turnSignal: 'right', speedScale: 0.98, isOvertake: true });
+
+        for (let s = 1; s <= 14; s++) {
+          const t = s / 14;
           const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
           pushWp(
             THREE.MathUtils.lerp(passLaneX, rightLaneX, ease),
-            backStartZ - shiftLen * t,
-            { turnSignal: 'right', speedScale: 1.15 },
+            mergePreviewZ - shiftLen * t,
+            { turnSignal: 'right', speedScale: 0.95, isOvertake: true },
           );
         }
       }
@@ -1395,17 +1907,30 @@ export class DrivingWorld {
         hardBrake: !!cfg.hardBrake,
         timeOfDay: cfg.timeOfDay || 'day',
         weather: cfg.weather || 'clear',
+        tunnel: !!cfg.tunnel,
       };
     } else {
-      // safety / technical / parking: جاده عریض‌تر است تا خودروهای پارک‌شده کنار جدول هیچ مزاحمتی نداشته باشند
-      this._addRoadSlice(segGroup, 0, SEGMENT_LEN, 'dashed', 2, 'urban');
-      this._decorateRoadside(segGroup, 0, SEGMENT_LEN, false, idx);
+      // safety / technical / parking
+      const safeLineType = cfg.oneWay ? 'one_way' : 'dashed';
+      const slopeProfile = cfg.slope ? this._createSlopeProfile(cfg.slope, SEGMENT_LEN) : null;
+      if (slopeProfile) {
+        this.slopeSegs.push({ sx, sz, h, ...slopeProfile });
+      }
+      this._addRoadSlice(segGroup, 0, SEGMENT_LEN, safeLineType, 2, 'urban', { slopeProfile });
+      this._decorateRoadside(segGroup, 0, SEGMENT_LEN, false, idx, slopeProfile);
+
+      if (cfg.oneWay) {
+        const owSign = createSignPostModel('one_way', 'rect', this.isSoftwareGl);
+        owSign.position.set(ROAD_WIDTH / 2 + 1.1, 0, -24);
+        segGroup.add(owSign);
+        this.static2dRefs.push({ type: 'sign', obj: owSign, signKey: 'one_way', shape: 'rect' });
+      }
 
       if (cfg.hospital) {
         this._placeHospitalRoadside(segGroup, scenarioLocalZ - 4);
       }
 
-      const shoulderX = ROAD_WIDTH / 2 - 1.25; // ۵.۷۵ متر، کاملاً در شانه کناری بدون نیاز به سبقت
+      const shoulderX = ROAD_WIDTH / 2 - 1.25;
       if (cfg.propType === 'triangle') {
         const brokenCar = createCarModel({
           color: 0x94a3b8,
@@ -1422,18 +1947,28 @@ export class DrivingWorld {
         this.static2dRefs.push({ type: 'triangle', obj: tri });
 
         this.obstacleVehicles.push({ mesh: brokenCar, radius: 1.4 });
+      } else if (cfg.motorcycle) {
+        const moto = createMotorcycleModel({
+          color: 0x0284c7,
+          isSoftwareGl: this.isSoftwareGl,
+        });
+        const my = slopeProfile ? slopeProfile.evalY(scenarioLocalZ + 1) : 0;
+        moto.position.set(shoulderX, my, scenarioLocalZ + 1);
+        segGroup.add(moto);
+        this.obstacleVehicles.push({ mesh: moto, radius: 1.0 });
       } else if (!cfg.hospital) {
+        const py = slopeProfile ? slopeProfile.evalY(scenarioLocalZ + 1) : 0;
         const parked = createCarModel({
           color: 0x10b981,
           isSoftwareGl: this.isSoftwareGl,
         });
-        parked.position.set(shoulderX, 0, scenarioLocalZ + 1);
+        parked.position.set(shoulderX, py, scenarioLocalZ + 1);
+        if (slopeProfile) parked.userData?.setPitch?.(slopeProfile.evalPitch(scenarioLocalZ + 1));
         segGroup.add(parked);
 
         this.obstacleVehicles.push({ mesh: parked, radius: 1.4 });
       }
 
-      // خودرو بدون نیاز به تغییر مسیر یا سبقت، صاف در لاین خود حرکت می‌کند
       pushWp(LANE_RIGHT_X, -20);
       const triggerWpIdx = pushWp(LANE_RIGHT_X, scenarioLocalZ + 12.0, { questionTriggerIdx: idx });
       pushWp(LANE_RIGHT_X, -SEGMENT_LEN);
@@ -1468,13 +2003,8 @@ export class DrivingWorld {
     this.steerInput = dir;
   }
 
-  toggleCameraAngle() {
-    this.cameraAltView = !this.cameraAltView;
-  }
-
   resumeAfterAnswer() {
     this.mode = 'driving';
-    this.cameraAltView = false;
     const meta = this.questionMeta[this.currentIdx];
     this.yieldWaitTimer = meta?.yieldWait || 0;
 
@@ -1539,19 +2069,216 @@ export class DrivingWorld {
     this.obstacleVehicles.push({ mesh: parkedAmb, radius: 1.35 });
   }
 
-  _triggerHardBrake(meta) {
+  _buildUnifiedRoundabout(segGroup, rbZ, plazaR = 15.0, armLen = 18.0, islandR = 5.5) {
+    const hw = ROAD_WIDTH / 2;
+    const fR = 4.5;
+    const c1 = hw + fR;
+    const c2 = Math.sqrt((plazaR + fR) ** 2 - c1 ** 2);
+    const alpha1 = Math.atan2(c1, c2);
+    const alpha2 = Math.atan2(c2, c1);
+    const rot = (x, y, ang) => [
+      x * Math.cos(ang) - y * Math.sin(ang),
+      x * Math.sin(ang) + y * Math.cos(ang),
+    ];
+
+    // ۱. سطح آسفالت یکپارچه میدان به همراه چهار دهنه هموار و انحنادار
+    const asphaltShape = new THREE.Shape();
+    for (let q = 0; q < 4; q++) {
+      const qAng = q * (Math.PI / 2);
+      const [sx, sy] = rot(armLen, -hw, qAng);
+      const [ex, ey] = rot(armLen, hw, qAng);
+      const [ix, iy] = rot(c2, hw, qAng);
+      const [fc1x, fc1y] = rot(c2, c1, qAng);
+      const [fc2x, fc2y] = rot(c1, c2, qAng);
+      const [nx, ny] = rot(hw, armLen, qAng);
+
+      if (q === 0) asphaltShape.moveTo(sx, sy);
+      else asphaltShape.lineTo(sx, sy);
+      asphaltShape.lineTo(ex, ey);
+      asphaltShape.lineTo(ix, iy);
+      asphaltShape.absarc(fc1x, fc1y, fR, qAng - Math.PI / 2, qAng - Math.PI + alpha1, true);
+      asphaltShape.absarc(0, 0, plazaR, qAng + alpha1, qAng + alpha2, false);
+      asphaltShape.absarc(fc2x, fc2y, fR, qAng - Math.PI + alpha2, qAng - Math.PI, true);
+      asphaltShape.lineTo(nx, ny);
+    }
+    asphaltShape.closePath();
+
+    const asphaltGeo = new THREE.ShapeGeometry(asphaltShape, 24);
+    asphaltGeo.rotateX(-Math.PI / 2);
+    const asphaltMesh = new THREE.Mesh(
+      asphaltGeo,
+      new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.88, metalness: 0.02 }),
+    );
+    asphaltMesh.position.set(0, 0.0, rbZ);
+    asphaltMesh.receiveShadow = !this.isSoftwareGl;
+    segGroup.add(asphaltMesh);
+
+    // ۲. جدول‌های بتنی منحنی و یکپارچه در چهار گوشه بیرونی میدان
+    const curbW = 1.6;
+    const curbOutR = plazaR + curbW;
+    const curbOutHw = hw + curbW;
+    const curbOutFR = fR - curbW;
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
+    for (let q = 0; q < 4; q++) {
+      const qAng = q * (Math.PI / 2);
+      const curbShape = new THREE.Shape();
+      const [o1x, o1y] = rot(armLen, curbOutHw, qAng);
+      const [o2x, o2y] = rot(c2, curbOutHw, qAng);
+      const [fc1x, fc1y] = rot(c2, c1, qAng);
+      const [fc2x, fc2y] = rot(c1, c2, qAng);
+      const [o3x, o3y] = rot(curbOutHw, armLen, qAng);
+      const [i3x, i3y] = rot(hw, armLen, qAng);
+      const [i2x, i2y] = rot(hw, c2, qAng);
+      const [i1x, i1y] = rot(armLen, hw, qAng);
+
+      curbShape.moveTo(o1x, o1y);
+      curbShape.lineTo(o2x, o2y);
+      curbShape.absarc(fc1x, fc1y, curbOutFR, qAng - Math.PI / 2, qAng - Math.PI + alpha1, true);
+      curbShape.absarc(0, 0, curbOutR, qAng + alpha1, qAng + alpha2, false);
+      curbShape.absarc(fc2x, fc2y, curbOutFR, qAng - Math.PI + alpha2, qAng - Math.PI, true);
+      curbShape.lineTo(o3x, o3y);
+      curbShape.lineTo(i3x, i3y);
+      curbShape.lineTo(i2x, i2y);
+      curbShape.absarc(fc2x, fc2y, fR, qAng - Math.PI, qAng - Math.PI + alpha2, false);
+      curbShape.absarc(0, 0, plazaR, qAng + alpha2, qAng + alpha1, true);
+      curbShape.absarc(fc1x, fc1y, fR, qAng - Math.PI + alpha1, qAng - Math.PI / 2, false);
+      curbShape.lineTo(i1x, i1y);
+      curbShape.closePath();
+
+      const curbGeo = new THREE.ExtrudeGeometry(curbShape, { depth: 0.16, bevelEnabled: false, curveSegments: 20 });
+      curbGeo.rotateX(-Math.PI / 2);
+      const curbMesh = new THREE.Mesh(curbGeo, curbMat);
+      curbMesh.position.set(0, -0.02, rbZ);
+      curbMesh.receiveShadow = !this.isSoftwareGl;
+      segGroup.add(curbMesh);
+    }
+
+    // ۳. خط سفید ممتد حاشیه میدان منطبق با خط حاشیه جاده
+    const edgeIn = 0.38;
+    const edgeOut = 0.60;
+    const lineMat = new THREE.MeshBasicMaterial({
+      color: 0xe2e8f0,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    for (let q = 0; q < 4; q++) {
+      const qAng = q * (Math.PI / 2);
+      const [fc1x, fc1y] = rot(c2, c1, qAng);
+      const [fc2x, fc2y] = rot(c1, c2, qAng);
+      const edgeShape = new THREE.Shape();
+      const [a1x, a1y] = rot(armLen, hw - edgeOut, qAng);
+      const [a2x, a2y] = rot(c2, hw - edgeOut, qAng);
+      const [a3x, a3y] = rot(hw - edgeOut, armLen, qAng);
+      const [b3x, b3y] = rot(hw - edgeIn, armLen, qAng);
+      const [b2x, b2y] = rot(hw - edgeIn, c2, qAng);
+      const [b1x, b1y] = rot(armLen, hw - edgeIn, qAng);
+
+      edgeShape.moveTo(a1x, a1y);
+      edgeShape.lineTo(a2x, a2y);
+      edgeShape.absarc(fc1x, fc1y, fR + edgeOut, qAng - Math.PI / 2, qAng - Math.PI + alpha1, true);
+      edgeShape.absarc(0, 0, plazaR - edgeOut, qAng + alpha1, qAng + alpha2, false);
+      edgeShape.absarc(fc2x, fc2y, fR + edgeOut, qAng - Math.PI + alpha2, qAng - Math.PI, true);
+      edgeShape.lineTo(a3x, a3y);
+      edgeShape.lineTo(b3x, b3y);
+      edgeShape.lineTo(b2x, b2y);
+      edgeShape.absarc(fc2x, fc2y, fR + edgeIn, qAng - Math.PI, qAng - Math.PI + alpha2, false);
+      edgeShape.absarc(0, 0, plazaR - edgeIn, qAng + alpha2, qAng + alpha1, true);
+      edgeShape.absarc(fc1x, fc1y, fR + edgeIn, qAng - Math.PI + alpha1, qAng - Math.PI / 2, false);
+      edgeShape.lineTo(b1x, b1y);
+      edgeShape.closePath();
+
+      const edgeGeo = new THREE.ShapeGeometry(edgeShape, 18);
+      edgeGeo.rotateX(-Math.PI / 2);
+      const edgeMesh = new THREE.Mesh(edgeGeo, lineMat);
+      edgeMesh.position.set(0, 0.015, rbZ);
+      segGroup.add(edgeMesh);
+    }
+
+    // ۴. خط‌کشی منقطع دایره‌ای تفکیک دو لاین داخل میدان
+    const dashCount = 20;
+    const arcStep = (Math.PI * 2) / dashCount;
+    for (let d = 0; d < dashCount; d++) {
+      const dashGeo = new THREE.RingGeometry(10.05, 10.27, 4, 1, d * arcStep, arcStep * 0.52);
+      dashGeo.rotateX(-Math.PI / 2);
+      const dash = new THREE.Mesh(dashGeo, lineMat);
+      dash.position.set(0, 0.018, rbZ);
+      segGroup.add(dash);
+    }
+
+    // ۵. جزیره سبز وسط میدان و المان مرکزی
+    const islandCurb = new THREE.Mesh(
+      new THREE.CylinderGeometry(islandR + 0.12, islandR + 0.25, 0.36, 36),
+      curbMat,
+    );
+    islandCurb.position.set(0, 0.16, rbZ);
+    const island = new THREE.Mesh(
+      new THREE.CylinderGeometry(islandR - 0.15, islandR - 0.1, 0.38, 36),
+      new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.85 }),
+    );
+    island.position.set(0, 0.17, rbZ);
+    const monument = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 1.0, 3.6, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.4 }),
+    );
+    monument.position.set(0, 2.0, rbZ);
+    segGroup.add(islandCurb, island, monument);
+  }
+
+  _startHardBrake(meta, carX, carZ, carYaw) {
     if (!meta || meta.brakeTriggered) return;
     meta.brakeTriggered = true;
-    const stopZ = meta.stopLocalZ ?? (meta.scenarioLocalZ + 12);
-    const skidLen = 8.5;
-    const wPos = localToWorld(meta.sx, meta.sz, meta.h, LANE_RIGHT_X, stopZ + skidLen * 0.52);
-    const skid = createSkidMarkModel(skidLen);
-    skid.position.set(wPos.x, 0.025, wPos.z);
-    skid.rotation.y = meta.h;
+    meta.brakeFinished = false;
+    const fwdX = -Math.sin(carYaw);
+    const fwdZ = -Math.cos(carYaw);
+    // شروع رد لاستیک دقیقاً از محل محور چرخ‌های عقب خودرو (z محلی = +1.35)
+    const rearX = carX - fwdX * 1.35;
+    const rearZ = carZ - fwdZ * 1.35;
+
+    const skid = createSkidMarkModel(1.0);
+    skid.position.set(rearX, 0.025, rearZ);
+    skid.scale.z = 0.25;
+    skid.rotation.y = carYaw;
     this.dynamicGroup.add(skid);
-    this.skidMarks2d.push({ x: wPos.x, z: wPos.z, yaw: meta.h, length: skidLen });
-    this.brakePitch = -0.058;
+
+    const skid2d = { x: rearX, z: rearZ, yaw: carYaw, length: 0.25 };
+    this.skidMarks2d.push(skid2d);
+    meta.activeSkid = { mesh: skid, startX: rearX, startZ: rearZ, skid2d };
+
+    this.brakePitch = -0.068;
     this.callbacks.onHardBrake?.();
+  }
+
+  _updateActiveSkid(meta, carX, carZ, carYaw, dt) {
+    if (!meta?.activeSkid || meta.brakeFinished) return;
+    const fwdX = -Math.sin(carYaw);
+    const fwdZ = -Math.cos(carYaw);
+    const curRearX = carX - fwdX * 1.35;
+    const curRearZ = carZ - fwdZ * 1.35;
+
+    const { mesh, startX, startZ, skid2d } = meta.activeSkid;
+    const dx = curRearX - startX;
+    const dz = curRearZ - startZ;
+    const forwardDist = dx * fwdX + dz * fwdZ;
+    if (forwardDist <= 0.1) return;
+
+    const len = Math.max(0.25, Math.hypot(dx, dz));
+    const midX = (startX + curRearX) * 0.5;
+    const midZ = (startZ + curRearZ) * 0.5;
+    const yaw = len > 0.2 ? Math.atan2(-dx, -dz) : carYaw;
+
+    mesh.position.set(midX, 0.025, midZ);
+    mesh.scale.z = len;
+    mesh.rotation.y = yaw;
+
+    skid2d.x = midX;
+    skid2d.z = midZ;
+    skid2d.length = len;
+    skid2d.yaw = yaw;
+
+    if (this.speed > 2.2) {
+      this.brakePitch = THREE.MathUtils.lerp(this.brakePitch, -0.056, 1 - Math.exp(-9 * dt));
+    }
   }
 
   _startLoop() {
@@ -1648,6 +2375,7 @@ export class DrivingWorld {
             prop.mesh.position.x = prop.cx + Math.cos(prop.angle) * prop.radius;
             prop.mesh.position.z = prop.cz + Math.sin(prop.angle) * prop.radius;
             prop.mesh.rotation.y = -prop.angle;
+            prop.mesh.userData?.setSteerAngle?.(0.28);
             prop.mesh.userData?.spinWheels?.(dt * prop.radius * prop.angSpeed);
 
             if (prop.angle <= 0.15) {
@@ -1658,7 +2386,7 @@ export class DrivingWorld {
               prop.exitStartX = prop.mesh.position.x;
               prop.exitStartZ = prop.mesh.position.z;
               prop.exitStartYaw = prop.mesh.rotation.y;
-              prop.exitEndX = ROAD_WIDTH / 2 - 1.2;
+              prop.exitEndX = LANE_RIGHT_X;
               prop.exitEndZ = prop.rbZ - prop.plazaR - 22.0;
               prop.exitT = 0;
             }
@@ -1677,12 +2405,14 @@ export class DrivingWorld {
               prop.mesh.rotation.y += normalizeAngleDiff(targetYaw, prop.mesh.rotation.y) * Math.min(1, 7 * dt);
               prop.mesh.userData?.spinWheels?.(stepD);
             }
+            prop.mesh.userData?.setSteerAngle?.(prop.exitT < 0.65 ? -0.22 : 0);
             if (prop.exitT > 0.65) {
               prop.mesh.userData?.setTurnSignal?.(null);
             }
             if (prop.exitT >= 1) {
               prop.exited = true;
               prop.active = false;
+              prop.mesh.userData?.setSteerAngle?.(0);
             }
           }
         } else if (prop.questionIdx === this.currentIdx && !prop.active) {
@@ -1693,6 +2423,7 @@ export class DrivingWorld {
             prop.mesh.position.x = prop.cx + Math.cos(prop.angle) * prop.radius;
             prop.mesh.position.z = prop.cz + Math.sin(prop.angle) * prop.radius;
             prop.mesh.rotation.y = -prop.angle;
+            prop.mesh.userData?.setSteerAngle?.(0.28);
             prop.mesh.userData?.spinWheels?.(stepA * prop.radius);
           }
         }
@@ -1701,7 +2432,8 @@ export class DrivingWorld {
     }
 
     this.brakePitch = THREE.MathUtils.damp(this.brakePitch, 0, 8.5, dt);
-    this.playerCar.userData?.setPitch?.(this.brakePitch);
+    const curSlope = this._sampleSlopeAt(this.playerCar.position.x, this.playerCar.position.z);
+    this.playerCar.userData?.setPitch?.(this.brakePitch + curSlope.pitch);
 
     // حرکت و انیمیشن عابران پیاده روی خط‌کشی عابر
     for (const ped of this.pedestrianActors) {
@@ -1757,6 +2489,8 @@ export class DrivingWorld {
       }
 
       if (actor.active && !actor.parked && this.mode === 'driving') {
+        let actorSteer = 0;
+
         // خودرویی که حق تقدم ندارد باید پشت خط ایست منتظر عبور کامل خودروی ما بماند
         if (actor.waitForPlayerToClear && !actor.releasedAfterPlayer) {
           if (actor.questionIdx < prevIdx || (actor.questionIdx === prevIdx && playerClearedJunction)) {
@@ -1764,6 +2498,7 @@ export class DrivingWorld {
             actor.mesh.userData?.setBraking?.(false);
           } else {
             actor.mesh.userData?.setBraking?.(true);
+            actor.mesh.userData?.setSteerAngle?.(0);
             actor.mesh.userData?.updateLights?.(elapsed);
             continue;
           }
@@ -1772,6 +2507,7 @@ export class DrivingWorld {
         if (actor.turnAfter === 'left' && actor.mesh.position.z >= actor.turnZ) {
           actor.dir.lerp(_tmpVec.set(1, 0, 0), 1 - Math.exp(-4.5 * dt)).normalize();
           actor.mesh.rotation.y = Math.atan2(-actor.dir.x, -actor.dir.z);
+          if (actor.dir.x < 0.96) actorSteer = 0.34;
         }
 
         // خودروی سبقت‌گیرنده از کنار بازیکن عبور کرده و پس از جلو افتادن به لاین راست می‌آید
@@ -1782,6 +2518,7 @@ export class DrivingWorld {
             const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
             actor.mesh.position.x = THREE.MathUtils.lerp(actor.mergeFromX, actor.mergeToX, ease);
             actor.mesh.rotation.y = -Math.sin(Math.PI * t) * 0.24;
+            actorSteer = -Math.sin(Math.PI * t) * 0.28;
           } else if (actor.mesh.position.z < actor.mergeEndZ) {
             actor.mesh.position.x = actor.mergeToX;
             actor.mesh.rotation.y = 0;
@@ -1789,9 +2526,9 @@ export class DrivingWorld {
           }
         }
 
-        let spd = actor.keepAhead ? Math.max(actor.speed || 22.0, this.speed + 4.0) : (actor.speed || 9.0);
+        let spd = actor.keepAhead ? Math.max(actor.speed || 22.0, this.speed + 4.0) : (actor.speed ?? 9.0);
         if (actor.gateLocalZ !== null && actor.gateLocalZ !== undefined && actor.slowSpeedAfterGate !== null) {
-          spd = actor.mesh.position.z > actor.gateLocalZ - 5.0 ? (actor.speed || 11.5) : actor.slowSpeedAfterGate;
+          spd = actor.mesh.position.z > actor.gateLocalZ - 5.0 ? (actor.speed ?? 11.5) : actor.slowSpeedAfterGate;
         }
 
         // اگر خودروی دارای حق تقدم پس از عبور در خروجی هم‌مسیر ما قرار گرفت، با راهنمای راست به کنار برود و پارک کند
@@ -1803,10 +2540,12 @@ export class DrivingWorld {
           const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
           actor.mesh.position.z = THREE.MathUtils.lerp(actor.pullOverStartZ, actor.pullOverShoulderZ, ease);
           actor.mesh.rotation.y = Math.PI / 2 - Math.sin(Math.PI * t) * 0.28;
+          actorSteer = -Math.sin(Math.PI * t) * 0.30;
           spd = THREE.MathUtils.lerp(actor.speed || 11.0, 4.0, t * t);
           if (t >= 1) {
             actor.parked = true;
             actor.active = false;
+            actorSteer = 0;
             actor.mesh.rotation.y = Math.PI / 2;
             actor.mesh.userData?.setTurnSignal?.(null);
             actor.mesh.userData?.setBraking?.(true);
@@ -1819,10 +2558,12 @@ export class DrivingWorld {
           const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
           actor.mesh.position.z = THREE.MathUtils.lerp(actor.pullOverStartZ, actor.pullOverShoulderZ, ease);
           actor.mesh.rotation.y = -Math.PI / 2 - Math.sin(Math.PI * t) * 0.28;
+          actorSteer = -Math.sin(Math.PI * t) * 0.30;
           spd = THREE.MathUtils.lerp(actor.speed || 11.0, 4.0, t * t);
           if (t >= 1) {
             actor.parked = true;
             actor.active = false;
+            actorSteer = 0;
             actor.mesh.rotation.y = -Math.PI / 2;
             actor.mesh.userData?.setTurnSignal?.(null);
             actor.mesh.userData?.setBraking?.(true);
@@ -1835,6 +2576,14 @@ export class DrivingWorld {
           actor.mesh.position.addScaledVector(actor.dir, dt * spd);
           actor.mesh.userData?.spinWheels?.(dt * spd);
         }
+
+        if (actor.slopeProfile) {
+          const az = actor.mesh.position.z;
+          actor.mesh.position.y = actor.slopeProfile.evalY(az);
+          actor.mesh.userData?.setPitch?.(actor.slopeProfile.evalPitch(az) * (actor.isOncoming ? -1 : 1));
+        }
+
+        actor.mesh.userData?.setSteerAngle?.(actorSteer);
       }
       actor.mesh.userData?.updateLights?.(elapsed);
     }
@@ -1842,13 +2591,16 @@ export class DrivingWorld {
     this.playerCar.userData?.updateLights?.(elapsed);
 
     if (this.mode === 'menu' || this.mode === 'results') {
+      if (this.rainMesh) this.rainMesh.visible = false;
+      if (this.snowMesh) this.snowMesh.visible = false;
+      this.playerCar.userData?.setSteerAngle?.(0);
       const orbitA = elapsed * 0.18;
       _camGoalPos.set(
         this.carPos.x + Math.sin(orbitA) * 7.5,
-        3.1,
+        3.1 + curSlope.y,
         this.carPos.z + Math.cos(orbitA) * 7.5,
       );
-      _camGoalLook.set(this.carPos.x, 1.1, this.carPos.z - 5);
+      _camGoalLook.set(this.carPos.x, 1.1 + curSlope.y, this.carPos.z - 5);
       this.camera.position.lerp(_camGoalPos, 1 - Math.exp(-3 * dt));
       _curLookAt.lerp(_camGoalLook, 1 - Math.exp(-4 * dt));
       this.camera.lookAt(_curLookAt);
@@ -1913,10 +2665,11 @@ export class DrivingWorld {
         distToTrigger = Math.hypot(trigWp.x - this.carPos.x, trigWp.z - this.carPos.z);
       }
 
-      this._updateAtmosphere(dt, curMeta, distToTrigger, prevMeta, playerClearedJunction);
+      this._updateAtmosphere(dt, elapsed, curMeta, distToTrigger, prevMeta, playerClearedJunction);
+      this._updateWeatherEffects(dt, elapsed, this.playerCar.position.x, curSlope.y, this.playerCar.position.z);
 
       if (curMeta?.hardBrake && distToTrigger < 9.5 && !curMeta.brakeTriggered) {
-        this._triggerHardBrake(curMeta);
+        this._startHardBrake(curMeta, this.playerCar.position.x, this.playerCar.position.z, this.carYaw);
       }
 
       const activeJunctionMeta = this._getActiveJunctionMeta(
@@ -1929,11 +2682,14 @@ export class DrivingWorld {
       if (this.yieldWaitTimer > 0 || blockingWait) {
         if (this.yieldWaitTimer > 0) this.yieldWaitTimer -= dt;
         this.speed = THREE.MathUtils.damp(this.speed, 0, 10, dt);
+        this.playerSteerAngle = THREE.MathUtils.damp(this.playerSteerAngle, 0, 8, dt);
+        this.playerCar.userData?.setSteerAngle?.(this.playerSteerAngle);
         this.playerCar.userData.setBraking(true);
         this.callbacks.onSpeedChange?.(0);
         this._updateDrivingCamera(
           dt,
           this.playerCar.position.x,
+          this.playerCar.position.y,
           this.playerCar.position.z,
           playerFwdX,
           playerFwdZ,
@@ -1947,7 +2703,8 @@ export class DrivingWorld {
       const dz = wp.z - this.carPos.z;
       const distToWp = Math.hypot(dx, dz);
 
-      const baseSpeed = (this.boostActive ? 32 : 17.5) * (wp.speedScale || 1);
+      const maxCruise = wp.isOvertake ? 20.5 : 32;
+      const baseSpeed = (this.boostActive ? maxCruise : 17.5) * (wp.speedScale || 1);
       let desiredSpeed =
         distToTrigger < 12 ? Math.max(2.6, distToTrigger * 1.15) : baseSpeed;
 
@@ -1978,6 +2735,7 @@ export class DrivingWorld {
       this.speed = THREE.MathUtils.damp(this.speed, desiredSpeed, 4.5, dt);
 
       const step = Math.min(distToWp, this.speed * dt);
+      let yawDiff = 0;
       if (distToWp > 0.01) {
         this.carPos.x += (dx / distToWp) * step;
         this.carPos.z += (dz / distToWp) * step;
@@ -1988,10 +2746,14 @@ export class DrivingWorld {
         const ldz = lookPt.z - this.carPos.z;
         if (Math.hypot(ldx, ldz) > 0.25) {
           const targetYaw = Math.atan2(-ldx, -ldz);
-          const yawDiff = normalizeAngleDiff(targetYaw, this.carYaw);
+          yawDiff = normalizeAngleDiff(targetYaw, this.carYaw);
           this.carYaw += yawDiff * (1 - Math.exp(-5.0 * dt));
         }
       }
+
+      const rawSteer = THREE.MathUtils.clamp(yawDiff * 1.6 + this.steerInput * 0.28, -0.48, 0.48);
+      this.playerSteerAngle = THREE.MathUtils.damp(this.playerSteerAngle, rawSteer, 11, dt);
+      this.playerCar.userData?.setSteerAngle?.(this.playerSteerAngle);
 
       if (Math.abs(this.steerInput) > 0.01 && distToTrigger > 14 && (wp.speedScale ?? 1) >= 0.95) {
         const minLat = wp.noCrossCenter ? -0.6 : -4.2;
@@ -2006,8 +2768,12 @@ export class DrivingWorld {
 
       const rightX = Math.cos(this.carYaw);
       const rightZ = -Math.sin(this.carYaw);
-      let renderX = this.carPos.x + rightX * this.manualLateral;
-      let renderZ = this.carPos.z + rightZ * this.manualLateral;
+      const windGust =
+        this.activeEnv === 'storm' && this.speed > 4
+          ? Math.sin(elapsed * 2.2) * 0.14 + Math.cos(elapsed * 3.7) * 0.08
+          : 0;
+      let renderX = this.carPos.x + rightX * (this.manualLateral + windGust);
+      let renderZ = this.carPos.z + rightZ * (this.manualLateral + windGust);
 
       for (const obs of this.obstacleVehicles) {
         let ox = obs.x;
@@ -2028,9 +2794,15 @@ export class DrivingWorld {
         }
       }
 
-      this.playerCar.position.set(renderX, 0, renderZ);
+      const slope = this._sampleSlopeAt(renderX, renderZ);
+      this.playerCar.position.set(renderX, slope.y, renderZ);
       this.playerCar.rotation.y = this.carYaw + this.steerInput * 0.08;
+      this.playerCar.userData?.setPitch?.(this.brakePitch + slope.pitch);
       this.playerCar.userData?.spinWheels?.(step);
+
+      if (curMeta?.activeSkid && !curMeta.brakeFinished) {
+        this._updateActiveSkid(curMeta, renderX, renderZ, this.carYaw, dt);
+      }
 
       const activeSignal =
         wp.turnSignal || (this.steerInput > 0.1 ? 'left' : this.steerInput < -0.1 ? 'right' : null);
@@ -2041,15 +2813,16 @@ export class DrivingWorld {
       const fwdZ = -Math.cos(this.carYaw);
       this.groundMesh.position.set(renderX + fwdX * 40, -0.18, renderZ + fwdZ * 40);
       this.mountainsGroup.position.set(renderX, 0, renderZ);
-      this.sunLight.position.set(renderX + 24, 38, renderZ + 22);
-      this.sunLight.target.position.set(renderX + fwdX * 12, 0, renderZ + fwdZ * 12);
+      this.sunLight.position.set(renderX + 24, 38 + slope.y, renderZ + 22);
+      this.sunLight.target.position.set(renderX + fwdX * 12, slope.y, renderZ + fwdZ * 12);
 
       this.callbacks.onSpeedChange?.(Math.round(this.speed * 3.6));
 
-      this._updateDrivingCamera(dt, renderX, renderZ, fwdX, fwdZ, activeJunctionMeta);
+      this._updateDrivingCamera(dt, renderX, slope.y, renderZ, fwdX, fwdZ, activeJunctionMeta);
 
       if (distToWp <= 0.65) {
         if (wp.questionTriggerIdx !== null && wp.questionTriggerIdx === this.currentIdx) {
+          if (curMeta) curMeta.brakeFinished = true;
           this.speed = 0;
           this.boostActive = false;
           this.mode = 'question';
@@ -2067,41 +2840,45 @@ export class DrivingWorld {
       }
     } else if (this.mode === 'question' || this.mode === 'feedback') {
       this.speed = THREE.MathUtils.damp(this.speed, 0, 8, dt);
+      this.playerSteerAngle = THREE.MathUtils.damp(this.playerSteerAngle, 0, 8, dt);
+      this.playerCar.userData?.setSteerAngle?.(this.playerSteerAngle);
+
       const meta = this.questionMeta[this.currentIdx];
       const q = this.deck[this.currentIdx];
       if (!meta) return;
 
-      this._updateAtmosphere(dt, meta, 0, null, true);
+      const carY = this.playerCar.position.y;
+      this._updateAtmosphere(dt, elapsed, meta, 0, null, true);
+      this._updateWeatherEffects(dt, elapsed, this.playerCar.position.x, carY, this.playerCar.position.z);
 
       const { sx, sz, h, scenarioLocalZ } = meta;
       const fwdX = -Math.sin(h);
       const fwdZ = -Math.cos(h);
 
-      if (this.cameraAltView) {
-        const camW = localToWorld(sx, sz, h, LANE_RIGHT_X, scenarioLocalZ + 11.0);
-        const lookW = localToWorld(sx, sz, h, 0.5, scenarioLocalZ - 2.0);
-        _camGoalPos.set(camW.x, 1.85, camW.z);
-        _camGoalLook.set(lookW.x, 2.1, lookW.z);
-      } else if (q?.scenarioType === 'sign') {
+      if (q?.scenarioType === 'sign') {
         const camW = localToWorld(sx, sz, h, ROAD_WIDTH / 2 - 1.2, scenarioLocalZ + 11.0);
         const lookW = localToWorld(sx, sz, h, ROAD_WIDTH / 2 + 0.55, scenarioLocalZ + 4.5);
-        _camGoalPos.set(camW.x, 2.65, camW.z);
-        _camGoalLook.set(lookW.x, 1.85, lookW.z);
+        _camGoalPos.set(camW.x, 2.65 + carY, camW.z);
+        _camGoalLook.set(lookW.x, 1.85 + carY, lookW.z);
       } else if (q?.scenarioType === 'intersection' || q?.scenarioType === 'roundabout') {
         // نگاه به سمت بخش ورودی تقاطع باعث می‌شود کل تقاطع در نیمه بالایی صفحه (کاملاً بالای پنل سوال) دیده شود
         const camW = localToWorld(sx, sz, h, 0, scenarioLocalZ + 37.0);
         const lookW = localToWorld(sx, sz, h, 0, scenarioLocalZ + 12.0);
-        _camGoalPos.set(camW.x, 29.5, camW.z);
-        _camGoalLook.set(lookW.x, 0.2, lookW.z);
+        _camGoalPos.set(camW.x, 29.5 + carY, camW.z);
+        _camGoalLook.set(lookW.x, 0.2 + carY, lookW.z);
       } else if (q?.scenarioType === 'traffic_light') {
         const camW = localToWorld(sx, sz, h, LANE_RIGHT_X - 0.8, scenarioLocalZ + 16.5);
         const lookW = localToWorld(sx, sz, h, 1.2, scenarioLocalZ + 4.2);
-        _camGoalPos.set(camW.x, 5.2, camW.z);
-        _camGoalLook.set(lookW.x, 2.1, lookW.z);
+        _camGoalPos.set(camW.x, 5.2 + carY, camW.z);
+        _camGoalLook.set(lookW.x, 2.1 + carY, lookW.z);
       } else {
-        _camGoalPos.set(this.playerCar.position.x - fwdX * 7.8, 4.1, this.playerCar.position.z - fwdZ * 7.8);
+        _camGoalPos.set(
+          this.playerCar.position.x - fwdX * 7.8,
+          4.1 + carY,
+          this.playerCar.position.z - fwdZ * 7.8,
+        );
         const lookW = localToWorld(sx, sz, h, 0.5, scenarioLocalZ + 4.5);
-        _camGoalLook.set(lookW.x, 1.15, lookW.z);
+        _camGoalLook.set(lookW.x, 1.15 + carY, lookW.z);
       }
 
       this.camera.position.lerp(_camGoalPos, 1 - Math.exp(-5.5 * dt));
@@ -2110,7 +2887,66 @@ export class DrivingWorld {
     }
   }
 
-  _updateAtmosphere(dt, curMeta, distToTrigger, prevMeta, playerClearedJunction) {
+  _updateWeatherEffects(dt, elapsed, cx, cy, cz) {
+    if (!this.rainMesh || !this.snowMesh || !this._weatherDrops) return;
+
+    const isRain = this.activeEnv === 'rain';
+    const isStorm = this.activeEnv === 'storm';
+    const isSnow = this.activeEnv === 'snow';
+
+    this.rainMesh.visible = isRain || isStorm;
+    this.snowMesh.visible = isSnow;
+
+    if (isRain || isStorm) {
+      this.rainMesh.position.set(cx, cy, cz);
+      const posAttr = this.rainMesh.geometry.getAttribute('position');
+      const arr = posAttr.array;
+      const windX = isStorm ? -9.5 : -1.8;
+      const fallY = isStorm ? 36 : 26;
+      const lenX = isStorm ? -0.34 : -0.05;
+      const lenY = isStorm ? 1.15 : 0.82;
+
+      for (let i = 0; i < this._weatherDrops.length; i++) {
+        const d = this._weatherDrops[i];
+        d.y -= dt * fallY * (0.85 + (i % 5) * 0.08);
+        d.x += dt * windX;
+        if (d.y < 0) d.y += 22;
+        if (d.x < -21) d.x += 42;
+        if (d.x > 21) d.x -= 42;
+
+        const idx = i * 6;
+        arr[idx] = d.x;
+        arr[idx + 1] = d.y;
+        arr[idx + 2] = d.z;
+        arr[idx + 3] = d.x + lenX;
+        arr[idx + 4] = d.y + lenY;
+        arr[idx + 5] = d.z;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    if (isSnow) {
+      this.snowMesh.position.set(cx, cy, cz);
+      const posAttr = this.snowMesh.geometry.getAttribute('position');
+      const arr = posAttr.array;
+      const count = arr.length / 3;
+      for (let i = 0; i < count; i++) {
+        const idx = i * 3;
+        let x = arr[idx] + Math.sin(elapsed * 1.4 + i) * dt * 1.3;
+        let y = arr[idx + 1] - dt * (3.1 + (i % 4) * 0.55);
+        const z = arr[idx + 2];
+        if (y < 0.2) y = 20;
+        if (x < -21) x += 42;
+        if (x > 21) x -= 42;
+        arr[idx] = x;
+        arr[idx + 1] = y;
+        arr[idx + 2] = z;
+      }
+      posAttr.needsUpdate = true;
+    }
+  }
+
+  _updateAtmosphere(dt, elapsed, curMeta, distToTrigger, prevMeta, playerClearedJunction) {
     let targetEnv = 'day';
     let focusMeta = null;
 
@@ -2125,9 +2961,22 @@ export class DrivingWorld {
     if (focusMeta) {
       if (focusMeta.timeOfDay === 'night') targetEnv = 'night';
       else if (focusMeta.weather === 'fog') targetEnv = 'fog';
+      else if (focusMeta.weather === 'snow') targetEnv = 'snow';
+      else if (focusMeta.weather === 'storm') targetEnv = 'storm';
       else if (focusMeta.weather === 'rain') targetEnv = 'rain';
     }
     this.activeEnv = targetEnv;
+
+    let inTunnel = false;
+    const px = this.playerCar.position.x;
+    const pz = this.playerCar.position.z;
+    for (const tz of this.tunnelZones) {
+      const pl = worldToLocal(tz.sx, tz.sz, tz.h, px, pz);
+      if (Math.abs(pl.lx) < 12 && pl.lz >= tz.minZ && pl.lz <= tz.maxZ) {
+        inTunnel = true;
+        break;
+      }
+    }
 
     let targetSky = this.skyPalette.sky;
     let targetFog = this.skyPalette.fog;
@@ -2135,6 +2984,7 @@ export class DrivingWorld {
     let targetFogFar = 220;
     let targetSunInt = this.skyPalette.sunIntensity;
     let targetHemiInt = 0.75;
+    let targetGroundHex = 0x4b7f52;
     let hlMode = 'off';
 
     if (targetEnv === 'night') {
@@ -2160,6 +3010,24 @@ export class DrivingWorld {
       targetSunInt = 0.55;
       targetHemiInt = 0.65;
       hlMode = 'fog';
+    } else if (targetEnv === 'snow') {
+      targetSky = 0xdbe6f2;
+      targetFog = 0xe2ecf6;
+      targetFogNear = 16;
+      targetFogFar = 72;
+      targetSunInt = 0.85;
+      targetHemiInt = 0.85;
+      targetGroundHex = 0xdde7f2;
+      hlMode = 'low';
+    } else if (targetEnv === 'storm') {
+      const lightning = Math.pow(Math.max(0, Math.sin(elapsed * 1.45)), 32);
+      targetSky = lightning > 0.25 ? 0x64748b : 0x334155;
+      targetFog = lightning > 0.25 ? 0x94a3b8 : 0x475569;
+      targetFogNear = 18;
+      targetFogFar = 85;
+      targetSunInt = 0.42 + lightning * 1.1;
+      targetHemiInt = 0.42 + lightning * 0.9;
+      hlMode = 'low';
     } else if (targetEnv === 'rain') {
       targetSky = 0x64748b;
       targetFog = 0x7c8ea3;
@@ -2170,13 +3038,19 @@ export class DrivingWorld {
       hlMode = 'low';
     }
 
+    if (inTunnel && hlMode === 'off') {
+      hlMode = 'low';
+    }
+
     this.playerCar.userData?.setHeadlights?.(hlMode);
 
     const k = 1 - Math.exp(-3.2 * dt);
     this._envColor.setHex(targetSky);
     this._fogColor.setHex(targetFog);
+    this._groundColor.setHex(targetGroundHex);
     this.scene.background.lerp(this._envColor, k);
     this.scene.fog.color.lerp(this._fogColor, k);
+    this.groundMesh?.material?.color?.lerp(this._groundColor, k);
     this.scene.fog.near = THREE.MathUtils.lerp(this.scene.fog.near, targetFogNear, k);
     this.scene.fog.far = THREE.MathUtils.lerp(this.scene.fog.far, targetFogFar, k);
     this.sunLight.intensity = THREE.MathUtils.lerp(this.sunLight.intensity, targetSunInt, k);
@@ -2211,7 +3085,7 @@ export class DrivingWorld {
     return null;
   }
 
-  _updateDrivingCamera(dt, renderX, renderZ, fwdX, fwdZ, junctionMeta) {
+  _updateDrivingCamera(dt, renderX, renderY, renderZ, fwdX, fwdZ, junctionMeta) {
     if (junctionMeta) {
       const camW = localToWorld(
         junctionMeta.sx,
@@ -2230,8 +3104,8 @@ export class DrivingWorld {
       _camGoalPos.set(camW.x, 25.5, camW.z);
       _camGoalLook.set(lookW.x, 0.2, lookW.z);
     } else {
-      _camGoalPos.set(renderX - fwdX * 8.2, 3.55, renderZ - fwdZ * 8.2);
-      _camGoalLook.set(renderX + fwdX * 14, 1.35, renderZ + fwdZ * 14);
+      _camGoalPos.set(renderX - fwdX * 8.2, 3.55 + renderY, renderZ - fwdZ * 8.2);
+      _camGoalLook.set(renderX + fwdX * 14, 1.35 + renderY, renderZ + fwdZ * 14);
     }
     this.camera.position.lerp(_camGoalPos, 1 - Math.exp(-4.8 * dt));
     _curLookAt.lerp(_camGoalLook, 1 - Math.exp(-5.8 * dt));
@@ -2310,11 +3184,97 @@ export class DrivingWorld {
       return;
     }
 
+    if (userData?.isMotorcycle) {
+      const mw = 0.78 * scale;
+      const ml = 2.15 * scale;
+      const hexColor = `#${((userData?.bodyColor ?? 0xdc2626) >>> 0).toString(16).padStart(6, '0')}`;
+      const steer2d = -(userData?.steerAngle || 0);
+
+      // سایه موتورسیکلت
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(0, 1.5, mw * 0.56, ml * 0.54, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // مخروط نور چراغ جلو موتور
+      const hlMode = userData?.headlightMode;
+      if (hlMode && hlMode !== 'off') {
+        const len = (hlMode === 'high' ? 18 : 10) * scale;
+        const grad = ctx.createLinearGradient(0, -ml * 0.45, 0, -ml * 0.45 - len);
+        grad.addColorStop(0, 'rgba(254, 249, 195, 0.5)');
+        grad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(-mw * 0.2, -ml * 0.45);
+        ctx.lineTo(mw * 0.2, -ml * 0.45);
+        ctx.lineTo(mw * 2.2, -ml * 0.45 - len);
+        ctx.lineTo(-mw * 2.2, -ml * 0.45 - len);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // چرخ عقب
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-0.12 * scale, ml * 0.18, 0.24 * scale, ml * 0.32);
+
+      // چرخ جلو با قابلیت فرمان‌پذیری
+      ctx.save();
+      ctx.translate(0, -ml * 0.34);
+      ctx.rotate(steer2d);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-0.11 * scale, -ml * 0.16, 0.22 * scale, ml * 0.30);
+      ctx.restore();
+
+      // بدنه و باک موتورسیکلت
+      ctx.fillStyle = hexColor;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      traceRoundedRect(ctx, -mw * 0.28, -ml * 0.28, mw * 0.56, ml * 0.62, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // فرمان موتورسیکلت
+      ctx.save();
+      ctx.translate(0, -ml * 0.22);
+      ctx.rotate(steer2d);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = Math.max(2, 0.14 * scale);
+      ctx.beginPath();
+      ctx.moveTo(-mw * 0.56, 0);
+      ctx.lineTo(mw * 0.56, 0);
+      ctx.stroke();
+      ctx.restore();
+
+      // کلاه ایمنی و شانه‌های موتورسوار
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.ellipse(0, ml * 0.04, mw * 0.46, mw * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, -ml * 0.02, mw * 0.30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // چراغ جلو و خطر عقب
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(-0.14 * scale, -ml * 0.47, 0.28 * scale, 2.5);
+      ctx.fillStyle = userData?.isBraking ? '#ff2d2d' : '#991b1b';
+      ctx.fillRect(-0.14 * scale, ml * 0.44, 0.28 * scale, 2.5);
+
+      ctx.restore();
+      return;
+    }
+
     const w = 1.9 * scale;
     const h = 4.3 * scale;
     const hexColor = `#${((userData?.bodyColor ?? 0xe2e8f0) >>> 0).toString(16).padStart(6, '0')}`;
+    const steer2d = -(userData?.steerAngle || 0);
 
-    // هاله متمایزکننده برای خودروی بازیکن
+    // هاله متمایزکننده نارنجی فقط در پیش‌نمایش بالای تقاطع‌ها (نه در حالت رانندگی دوبعدی)
     if (isPlayer) {
       ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
       ctx.strokeStyle = '#f59e0b';
@@ -2348,6 +3308,19 @@ export class DrivingWorld {
     ctx.beginPath();
     traceRoundedRect(ctx, -w * 0.56, -h * 0.52 + 2, w * 1.12, h * 1.04, 6);
     ctx.fill();
+
+    // تایرهای جلو با چرخش فرمان و تایرهای عقب
+    const tireW = 0.22 * scale;
+    const tireL = 0.68 * scale;
+    ctx.fillStyle = '#0f172a';
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * w * 0.47, -h * 0.31);
+      ctx.rotate(steer2d);
+      ctx.fillRect(-tireW / 2, -tireL / 2, tireW, tireL);
+      ctx.restore();
+      ctx.fillRect(side * w * 0.47 - tireW / 2, h * 0.31 - tireL / 2, tireW, tireL);
+    }
 
     // بدنه
     ctx.fillStyle = hexColor;
@@ -2437,9 +3410,9 @@ export class DrivingWorld {
       return { x: cx + camRight * scale, y: cy - camFwd * scale };
     };
 
-    // ۱. کشیدن جاده‌ها، چهارراه‌ها و میادین
+    // ۱. کشیدن جاده‌ها، چهارراه‌ها، سه‌راهی و میادین
     for (const item of this.static2dRefs) {
-      if (item.type !== 'road' && item.type !== 'square' && item.type !== 'roundabout') continue;
+      if (item.type !== 'road' && item.type !== 'square' && item.type !== 'roundabout' && item.type !== 'tTopCurb') continue;
       const pose = this._extractWorldPose(item.obj);
       const wPos =
         item.lx !== undefined ? localToWorld(pose.x, pose.z, pose.yaw, item.lx, item.lz) : pose;
@@ -2478,6 +3451,26 @@ export class DrivingWorld {
             ctx.fillRect(-rw * 0.25, y, 0.2 * scale, 4 * scale);
             ctx.fillRect(rw * 0.25, y, 0.2 * scale, 4 * scale);
           }
+        } else if (item.lineType === 'one_way') {
+          ctx.fillStyle = '#f8fafc';
+          for (let y = -rl / 2 + 1.5 * scale; y < rl / 2; y += 7.5 * scale) {
+            ctx.fillRect(-0.11 * scale, y, 0.22 * scale, 3.8 * scale);
+          }
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+          for (const laneX of [-rw * 0.24, rw * 0.24]) {
+            for (let y = -rl / 2 + 6 * scale; y < rl / 2 - 4 * scale; y += 18 * scale) {
+              ctx.beginPath();
+              ctx.moveTo(laneX, y - 1.3 * scale);
+              ctx.lineTo(laneX - 0.7 * scale, y + 0.1 * scale);
+              ctx.lineTo(laneX - 0.22 * scale, y + 0.1 * scale);
+              ctx.lineTo(laneX - 0.22 * scale, y + 1.3 * scale);
+              ctx.lineTo(laneX + 0.22 * scale, y + 1.3 * scale);
+              ctx.lineTo(laneX + 0.22 * scale, y + 0.1 * scale);
+              ctx.lineTo(laneX + 0.7 * scale, y + 0.1 * scale);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
         } else if (item.lineType === 'double_solid') {
           ctx.fillStyle = '#facc15';
           ctx.fillRect(-0.28 * scale, -rl / 2, 0.18 * scale, rl);
@@ -2497,22 +3490,134 @@ export class DrivingWorld {
             ctx.fillRect(-0.12 * scale, y, 0.24 * scale, 4 * scale);
           }
         }
+
+        if (item.slopeDir === 'up' || item.slopeDir === 'down') {
+          const isUp = item.slopeDir === 'up';
+          ctx.strokeStyle = isUp ? 'rgba(250, 204, 21, 0.72)' : 'rgba(56, 189, 248, 0.72)';
+          ctx.lineWidth = Math.max(1.5, 0.22 * scale);
+          for (let y = -rl * 0.34; y <= rl * 0.34; y += 14 * scale) {
+            ctx.beginPath();
+            ctx.moveTo(rw * 0.38 - 0.65 * scale, y + (isUp ? 0.55 : -0.55) * scale);
+            ctx.lineTo(rw * 0.38, y + (isUp ? -0.45 : 0.45) * scale);
+            ctx.lineTo(rw * 0.38 + 0.65 * scale, y + (isUp ? 0.55 : -0.55) * scale);
+            ctx.stroke();
+          }
+        }
       } else if (item.type === 'square') {
         const s = item.size * scale;
         ctx.fillStyle = '#2b313c';
         ctx.fillRect(-s / 2, -s / 2, s, s);
+      } else if (item.type === 'tTopCurb') {
+        const tw = item.width * scale;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-tw / 2, 0, tw, 0.25 * scale);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-tw / 2 - 1.5 * scale, -1.6 * scale, tw + 3.0 * scale, 1.6 * scale);
       } else if (item.type === 'roundabout') {
+        const R = item.plazaR * scale;
+        const hw = (ROAD_WIDTH / 2) * scale;
+        const arm = (item.armLen || 18.0) * scale;
+        const fR = 4.5 * scale;
+        const c1 = hw + fR;
+        const c2 = Math.sqrt((R + fR) ** 2 - c1 ** 2);
+        const alpha1 = Math.atan2(c1, c2);
+        const alpha2 = Math.atan2(c2, c1);
+        const rot = (x, y, ang) => [
+          x * Math.cos(ang) - y * Math.sin(ang),
+          x * Math.sin(ang) + y * Math.cos(ang),
+        ];
+
+        // ۱. جدول بتنی یکپارچه اطراف میدان
+        const curbW = 1.6 * scale;
+        const curbOutHw = hw + curbW;
+        const curbOutR = R + curbW;
+        const curbOutFR = fR - curbW;
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        for (let q = 0; q < 4; q++) {
+          const qAng = q * (Math.PI / 2);
+          const [sx, sy] = rot(arm, -curbOutHw, qAng);
+          const [ex, ey] = rot(arm, curbOutHw, qAng);
+          const [ix, iy] = rot(c2, curbOutHw, qAng);
+          const [fc1x, fc1y] = rot(c2, c1, qAng);
+          const [fc2x, fc2y] = rot(c1, c2, qAng);
+          const [nx, ny] = rot(curbOutHw, arm, qAng);
+          if (q === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+          ctx.lineTo(ex, ey);
+          ctx.lineTo(ix, iy);
+          ctx.arc(fc1x, fc1y, curbOutFR, qAng - Math.PI / 2, qAng - Math.PI + alpha1, true);
+          ctx.arc(0, 0, curbOutR, qAng + alpha1, qAng + alpha2, false);
+          ctx.arc(fc2x, fc2y, curbOutFR, qAng - Math.PI + alpha2, qAng - Math.PI, true);
+          ctx.lineTo(nx, ny);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // ۲. آسفالت یکپارچه میدان با انحناهای دهنه ورودی و خروجی
         ctx.fillStyle = '#2b313c';
         ctx.beginPath();
-        ctx.arc(0, 0, (item.plazaR + 0.5) * scale, 0, Math.PI * 2);
+        for (let q = 0; q < 4; q++) {
+          const qAng = q * (Math.PI / 2);
+          const [sx, sy] = rot(arm, -hw, qAng);
+          const [ex, ey] = rot(arm, hw, qAng);
+          const [ix, iy] = rot(c2, hw, qAng);
+          const [fc1x, fc1y] = rot(c2, c1, qAng);
+          const [fc2x, fc2y] = rot(c1, c2, qAng);
+          const [nx, ny] = rot(hw, arm, qAng);
+          if (q === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+          ctx.lineTo(ex, ey);
+          ctx.lineTo(ix, iy);
+          ctx.arc(fc1x, fc1y, fR, qAng - Math.PI / 2, qAng - Math.PI + alpha1, true);
+          ctx.arc(0, 0, R, qAng + alpha1, qAng + alpha2, false);
+          ctx.arc(fc2x, fc2y, fR, qAng - Math.PI + alpha2, qAng - Math.PI, true);
+          ctx.lineTo(nx, ny);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // ۳. خط سفید حاشیه میدان
+        const edgeOff = 0.49 * scale;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = Math.max(1.2, 0.22 * scale);
+        for (let q = 0; q < 4; q++) {
+          const qAng = q * (Math.PI / 2);
+          const [a1x, a1y] = rot(arm, hw - edgeOff, qAng);
+          const [a2x, a2y] = rot(c2, hw - edgeOff, qAng);
+          const [a3x, a3y] = rot(hw - edgeOff, arm, qAng);
+          const [fc1x, fc1y] = rot(c2, c1, qAng);
+          const [fc2x, fc2y] = rot(c1, c2, qAng);
+          ctx.beginPath();
+          ctx.moveTo(a1x, a1y);
+          ctx.lineTo(a2x, a2y);
+          ctx.arc(fc1x, fc1y, fR + edgeOff, qAng - Math.PI / 2, qAng - Math.PI + alpha1, true);
+          ctx.arc(0, 0, R - edgeOff, qAng + alpha1, qAng + alpha2, false);
+          ctx.arc(fc2x, fc2y, fR + edgeOff, qAng - Math.PI + alpha2, qAng - Math.PI, true);
+          ctx.lineTo(a3x, a3y);
+          ctx.stroke();
+        }
+
+        // ۴. خط‌کشی منقطع دایره‌ای داخل میدان
+        ctx.save();
+        ctx.setLineDash([1.6 * scale, 1.5 * scale]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 10.16 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // ۵. جزیره سبز وسط و المان مرکزی
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(0, 0, (item.islandR + 0.22) * scale, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#2d6a4f';
         ctx.beginPath();
-        ctx.arc(0, 0, item.islandR * scale, 0, Math.PI * 2);
+        ctx.arc(0, 0, (item.islandR - 0.1) * scale, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#e2e8f0';
         ctx.beginPath();
-        ctx.arc(0, 0, 1.1 * scale, 0, Math.PI * 2);
+        ctx.arc(0, 0, 1.05 * scale, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -2555,8 +3660,9 @@ export class DrivingWorld {
       ctx.translate(sp.x, sp.y);
       ctx.rotate(camYaw - skid.yaw);
       ctx.fillStyle = 'rgba(10, 12, 16, 0.82)';
-      ctx.fillRect(-0.98 * scale, -(skid.length * scale) / 2, 0.28 * scale, skid.length * scale);
-      ctx.fillRect(0.7 * scale, -(skid.length * scale) / 2, 0.28 * scale, skid.length * scale);
+      // منطبق با جای چرخ‌های عقب خودرو (±0.90 متر)
+      ctx.fillRect(-1.02 * scale, -(skid.length * scale) / 2, 0.24 * scale, skid.length * scale);
+      ctx.fillRect(0.78 * scale, -(skid.length * scale) / 2, 0.24 * scale, skid.length * scale);
       ctx.restore();
     }
 
@@ -2708,6 +3814,33 @@ export class DrivingWorld {
       ctx.restore();
     }
 
+    // ۴.۲ تونل (دیواره، دهنه ورودی/خروجی و چراغ‌های سقفی تونل)
+    for (const item of this.static2dRefs) {
+      if (item.type !== 'tunnel') continue;
+      const pose = this._extractWorldPose(item.obj);
+      const dSq = (pose.x - camX) ** 2 + (pose.z - camZ) ** 2;
+      if (dSq > maxRangeSq) continue;
+      const sp = toScreen(pose.x, pose.z);
+      const tw = item.width * scale;
+      const tl = item.length * scale;
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.rotate(camYaw - pose.yaw);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
+      ctx.fillRect(-tw / 2, -tl / 2, tw, tl);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = Math.max(2, 0.45 * scale);
+      ctx.strokeRect(-tw / 2, -tl / 2, tw, tl);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-tw / 2, tl / 2 - 0.55 * scale, tw, 0.55 * scale);
+      ctx.fillRect(-tw / 2, -tl / 2, tw, 0.55 * scale);
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.72)';
+      for (let y = -tl / 2 + 4 * scale; y < tl / 2 - 2 * scale; y += 8 * scale) {
+        ctx.fillRect(-0.4 * scale, y, 0.8 * scale, 1.8 * scale);
+      }
+      ctx.restore();
+    }
+
     // ۴. عابران پیاده
     for (const ped of this.pedestrianActors) {
       ped.mesh.getWorldPosition(_tmpActorWorld);
@@ -2788,9 +3921,6 @@ export class DrivingWorld {
         goalScale = isJunction
           ? Math.max(5.2, Math.min(width, height) / 72)
           : Math.max(9.5, Math.min(width, height) / 44);
-        if (this.cameraAltView) {
-          goalScale *= 1.25;
-        }
       }
     }
 
@@ -2811,6 +3941,12 @@ export class DrivingWorld {
       ctx.fillStyle = '#0f172a';
     } else if (this.activeEnv === 'fog') {
       ctx.fillStyle = '#64748b';
+    } else if (this.activeEnv === 'snow') {
+      ctx.fillStyle = '#cbd8e6';
+    } else if (this.activeEnv === 'storm') {
+      ctx.fillStyle = '#1e293b';
+    } else if (this.activeEnv === 'rain') {
+      ctx.fillStyle = '#283546';
     } else {
       ctx.fillStyle = '#334136';
     }
@@ -2850,7 +3986,7 @@ export class DrivingWorld {
       }
     }
 
-    // ۶. خودروی بازیکن
+    // ۶. خودروی بازیکن (در حالت رانندگی دوبعدی بدون دایره نارنجی)
     this._draw2dCar(
       ctx,
       this.playerCar.position.x,
@@ -2864,16 +4000,49 @@ export class DrivingWorld {
       scale,
       cx,
       cy,
-      true,
+      false,
     );
 
-    // لایه جوی ملایم در شب و مه برای نمای دوبعدی
+    // لایه جوی و بارش برف/باران/طوفان برای نمای دوبعدی
     if (this.activeEnv === 'fog') {
       ctx.fillStyle = 'rgba(226, 232, 240, 0.34)';
       ctx.fillRect(0, 0, width, height);
     } else if (this.activeEnv === 'night') {
       ctx.fillStyle = 'rgba(9, 15, 36, 0.24)';
       ctx.fillRect(0, 0, width, height);
+    } else if (this.activeEnv === 'rain' || this.activeEnv === 'storm') {
+      const isStorm = this.activeEnv === 'storm';
+      if (isStorm) {
+        const flash = Math.pow(Math.max(0, Math.sin(elapsed * 1.45)), 32);
+        if (flash > 0.15) {
+          ctx.fillStyle = `rgba(226, 232, 240, ${(flash * 0.28).toFixed(2)})`;
+          ctx.fillRect(0, 0, width, height);
+        }
+      }
+      ctx.strokeStyle = isStorm ? 'rgba(186, 230, 253, 0.45)' : 'rgba(186, 230, 253, 0.34)';
+      ctx.lineWidth = isStorm ? 1.5 : 1.1;
+      const count = isStorm ? 95 : 55;
+      const vx = isStorm ? -140 : -35;
+      const vy = isStorm ? 420 : 280;
+      const slantX = isStorm ? -10 : -3;
+      const streakY = isStorm ? 22 : 14;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const px = ((i * 97.3 + elapsed * vx) % width + width) % width;
+        const py = ((i * 61.7 + elapsed * vy) % height + height) % height;
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + slantX, py + streakY);
+      }
+      ctx.stroke();
+    } else if (this.activeEnv === 'snow') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      for (let i = 0; i < 65; i++) {
+        const px = ((i * 89.1 + Math.sin(elapsed + i) * 18) % width + width) % width;
+        const py = ((i * 53.3 + elapsed * 48) % height + height) % height;
+        ctx.beginPath();
+        ctx.arc(px, py, 1.8 + (i % 3) * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
