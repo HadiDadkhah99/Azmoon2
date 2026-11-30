@@ -22,6 +22,52 @@ const sharedMaterials = {
   }),
 };
 
+let lightBeamTex = null;
+function getLightBeamTexture() {
+  if (lightBeamTex) return lightBeamTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const rad = ctx.createRadialGradient(128, 250, 8, 128, 185, 225);
+  rad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+  rad.addColorStop(0.32, 'rgba(255, 252, 230, 0.52)');
+  rad.addColorStop(0.72, 'rgba(255, 250, 220, 0.16)');
+  rad.addColorStop(1, 'rgba(255, 250, 220, 0)');
+  ctx.fillStyle = rad;
+  ctx.beginPath();
+  ctx.moveTo(108, 256);
+  ctx.lineTo(148, 256);
+  ctx.lineTo(246, 0);
+  ctx.lineTo(10, 0);
+  ctx.closePath();
+  ctx.fill();
+  lightBeamTex = new THREE.CanvasTexture(canvas);
+  lightBeamTex.colorSpace = THREE.SRGBColorSpace;
+  lightBeamTex.needsUpdate = true;
+  return lightBeamTex;
+}
+
+let skidMarkTex = null;
+function getSkidMarkTexture() {
+  if (skidMarkTex) return skidMarkTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, 'rgba(15, 18, 24, 0)');
+  grad.addColorStop(0.15, 'rgba(15, 18, 24, 0.78)');
+  grad.addColorStop(0.85, 'rgba(15, 18, 24, 0.85)');
+  grad.addColorStop(1, 'rgba(15, 18, 24, 0.1)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(10, 0, 14, 256);
+  ctx.fillRect(40, 0, 14, 256);
+  skidMarkTex = new THREE.CanvasTexture(canvas);
+  skidMarkTex.needsUpdate = true;
+  return skidMarkTex;
+}
+
 function addContactShadow(group, width, depth, opacity = 0.5) {
   const geo = new THREE.PlaneGeometry(width, depth);
   const mat = new THREE.MeshBasicMaterial({
@@ -44,10 +90,15 @@ export function createCarModel({
   color = 0xf8fafc,
   isTaxi = false,
   isEmergency = false,
+  emergencyType = null, // 'ambulance' | 'police' | null
   isSoftwareGl = false,
   turnSignal = null, // 'left' | 'right' | 'hazard' | null
+  headlights = 'off', // 'off' | 'low' | 'high' | 'fog'
 } = {}) {
   const group = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+  const resolvedEmergType = isEmergency ? (emergencyType || 'ambulance') : null;
 
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color,
@@ -91,7 +142,7 @@ export function createCarModel({
   chassis.position.y = 0.56;
   chassis.castShadow = !isSoftwareGl;
   chassis.receiveShadow = !isSoftwareGl;
-  group.add(chassis);
+  bodyPivot.add(chassis);
 
   // ۲. کابین شیشه‌ای
   const cabinShape = new THREE.Shape();
@@ -113,12 +164,12 @@ export function createCarModel({
   const cabin = new THREE.Mesh(cabinGeo, glassMat);
   cabin.position.set(0, 1.12, 0.1);
   cabin.castShadow = !isSoftwareGl;
-  group.add(cabin);
+  bodyPivot.add(cabin);
 
   // ۳. سقف
   const roof = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.07, 1.44), bodyMat);
   roof.position.set(0, 1.42, 0.14);
-  group.add(roof);
+  bodyPivot.add(roof);
 
   // ۴. سپرها و جلوپنجره
   const bumperGeo = new THREE.BoxGeometry(1.82, 0.22, 0.14);
@@ -128,10 +179,16 @@ export function createCarModel({
   rearBumper.position.set(0, 0.34, 2.2);
   const grille = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.18, 0.06), sharedMaterials.chrome);
   grille.position.set(0, 0.56, -2.23);
-  group.add(frontBumper, rearBumper, grille);
+  bodyPivot.add(frontBumper, rearBumper, grille);
 
   // ۵. چراغ‌های جلو و چراغ ترمز عقب (دارای حالت روشن‌تر هنگام ترمز)
   const lampGeo = new THREE.BoxGeometry(0.32, 0.14, 0.08);
+  const hlMat = new THREE.MeshStandardMaterial({
+    color: 0xfffbeb,
+    emissive: 0xfef3c7,
+    emissiveIntensity: 1.2,
+    roughness: 0.2,
+  });
   const tailMat = new THREE.MeshStandardMaterial({
     color: 0xb91c1c,
     emissive: 0xdc2626,
@@ -140,19 +197,54 @@ export function createCarModel({
     toneMapped: false,
   });
   [-0.58, 0.58].forEach((x) => {
-    const hl = new THREE.Mesh(lampGeo, sharedMaterials.headlight);
+    const hl = new THREE.Mesh(lampGeo, hlMat);
     hl.position.set(x, 0.6, -2.21);
     const tl = new THREE.Mesh(lampGeo, tailMat);
     tl.position.set(x, 0.62, 2.21);
-    group.add(hl, tl);
+    bodyPivot.add(hl, tl);
   });
+
+  // ۶. مخروط‌های نور چراغ جلو روی آسفالت (نور پایین، نور بالا و مه‌شکن)
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: getLightBeamTexture(),
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const beamPlane = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 16.0), beamMat);
+  beamPlane.rotation.x = -Math.PI / 2;
+  beamPlane.position.set(0, 0.045, -10.2);
+  beamPlane.visible = false;
+  group.add(beamPlane);
+
+  const fogBeamMat = new THREE.MeshBasicMaterial({
+    map: getLightBeamTexture(),
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const fogBeamPlane = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 11.5), fogBeamMat);
+  fogBeamPlane.rotation.x = -Math.PI / 2;
+  fogBeamPlane.position.set(0, 0.05, -7.8);
+  fogBeamPlane.visible = false;
+  group.add(fogBeamPlane);
 
   // ۷. آینه‌های بغل
   const mirrorGeo = new THREE.BoxGeometry(0.18, 0.11, 0.14);
   [-0.96, 0.96].forEach((x) => {
     const mirror = new THREE.Mesh(mirrorGeo, bodyMat);
     mirror.position.set(x, 0.96, -0.62);
-    group.add(mirror);
+    bodyPivot.add(mirror);
   });
 
   // ۸. چراغ‌های راهنمای مستقل چپ و راست (جلو، عقب و آینه بغل)
@@ -190,7 +282,7 @@ export function createCarModel({
   const rbMirror = new THREE.Mesh(sideBlinkerGeo, rightBlinkerMat);
   rbMirror.position.set(1.02, 0.96, -0.62);
 
-  group.add(lbFront, lbRear, lbMirror, rbFront, rbRear, rbMirror);
+  bodyPivot.add(lbFront, lbRear, lbMirror, rbFront, rbRear, rbMirror);
 
   // ۹. چهار چرخ مرکب
   const wheels = [];
@@ -214,7 +306,7 @@ export function createCarModel({
     wheels.push(wGroup);
   }
 
-  // ۱۰. تاکسی یا چراغ گردان امدادی
+  // ۱۰. تاکسی، پلیس یا آمبولانس با نوارهای بدنه و چراغ گردان
   let emergencyLenses = null;
   if (isTaxi) {
     const taxiSign = new THREE.Mesh(
@@ -227,7 +319,25 @@ export function createCarModel({
       }),
     );
     taxiSign.position.set(0, 1.54, 0.1);
-    group.add(taxiSign);
+    bodyPivot.add(taxiSign);
+  }
+
+  if (resolvedEmergType === 'police') {
+    const policeStripeMat = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.3, metalness: 0.2 });
+    const doorBand = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.32, 1.85), policeStripeMat);
+    doorBand.position.set(0, 0.56, 0.05);
+    const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 1.05), policeStripeMat);
+    hoodStripe.position.set(0, 0.87, -1.45);
+    bodyPivot.add(doorBand, hoodStripe);
+  } else if (resolvedEmergType === 'ambulance') {
+    const ambRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3 });
+    const sideBand = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.22, 3.2), ambRedMat);
+    sideBand.position.set(0, 0.56, 0.0);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.16), ambRedMat);
+    crossH.position.set(0, 0.87, -1.48);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.55), ambRedMat);
+    crossV.position.set(0, 0.87, -1.48);
+    bodyPivot.add(sideBand, crossH, crossV);
   }
 
   if (isEmergency) {
@@ -236,7 +346,7 @@ export function createCarModel({
       sharedMaterials.darkTrim,
     );
     barBase.position.set(0, 1.48, 0.12);
-    group.add(barBase);
+    bodyPivot.add(barBase);
 
     const redBeaconMat = new THREE.MeshStandardMaterial({
       color: 0xff1a1a,
@@ -256,11 +366,42 @@ export function createCarModel({
     leftBeacon.position.set(-0.28, 1.56, 0.12);
     const rightBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.2), blueBeaconMat);
     rightBeacon.position.set(0.28, 1.56, 0.12);
-    group.add(leftBeacon, rightBeacon);
+    bodyPivot.add(leftBeacon, rightBeacon);
     emergencyLenses = { redBeaconMat, blueBeaconMat };
   }
 
   addContactShadow(group, 2.4, 4.9, 0.52);
+
+  const applyHeadlights = (mode) => {
+    const m = mode || 'off';
+    beamPlane.visible = m !== 'off';
+    fogBeamPlane.visible = m === 'fog';
+    if (m === 'high') {
+      beamPlane.scale.set(1.45, 2.05, 1);
+      beamPlane.position.z = -18.5;
+      beamMat.color.setHex(0xffffff);
+      beamMat.opacity = 0.44;
+      hlMat.emissiveIntensity = 2.6;
+    } else if (m === 'low') {
+      beamPlane.scale.set(1.0, 1.0, 1);
+      beamPlane.position.z = -10.2;
+      beamMat.color.setHex(0xfef3c7);
+      beamMat.opacity = 0.28;
+      hlMat.emissiveIntensity = 1.7;
+    } else if (m === 'fog') {
+      beamPlane.scale.set(0.95, 0.9, 1);
+      beamPlane.position.z = -9.4;
+      beamMat.color.setHex(0xfef3c7);
+      beamMat.opacity = 0.24;
+      fogBeamMat.opacity = 0.36;
+      hlMat.emissiveIntensity = 1.8;
+    } else {
+      beamMat.opacity = 0;
+      fogBeamMat.opacity = 0;
+      hlMat.emissiveIntensity = 1.1;
+    }
+  };
+  applyHeadlights(headlights);
 
   group.userData = {
     wheels,
@@ -269,13 +410,23 @@ export function createCarModel({
     bodyColor: color,
     isTaxi,
     isEmergency,
+    emergencyType: resolvedEmergType,
     isBraking: false,
+    headlightMode: headlights,
     setTurnSignal(sig) {
       this.turnSignal = sig;
     },
     setBraking(braking) {
       this.isBraking = !!braking;
       tailMat.emissiveIntensity = braking ? 2.2 : 0.75;
+    },
+    setHeadlights(mode) {
+      if (this.headlightMode === mode) return;
+      this.headlightMode = mode;
+      applyHeadlights(mode);
+    },
+    setPitch(pitchRad) {
+      bodyPivot.rotation.x = pitchRad;
     },
     updateLights(elapsed) {
       const blinkOn = Math.floor(elapsed * 3.2) % 2 === 0;
@@ -635,5 +786,270 @@ export function createBuildingModel(w, h, d, wallColor = 0x334155) {
     band.position.y = 2.0 + f * 3.1;
     group.add(band);
   }
+  return group;
+}
+
+/**
+ * رد لاستیک ترمز سخت روی آسفالت (بدون Z-fighting)
+ */
+export function createSkidMarkModel(length = 9.0) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: getSkidMarkTexture(),
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.15, length), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.025;
+  return mesh;
+}
+
+/**
+ * ساختمان بیمارستان چندبخشی با نماد هلال/صلیب قرمز و سایبان ورودی
+ */
+export function createHospitalModel(isSoftwareGl = false) {
+  const group = new THREE.Group();
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, metalness: 0.04 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.45, metalness: 0.12 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xbae6fd,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.2,
+    roughness: 0.2,
+    metalness: 0.25,
+  });
+  const redEmblemMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+  });
+
+  // بدنه اصلی
+  const body = new THREE.Mesh(new THREE.BoxGeometry(9.2, 9.6, 11.4), wallMat);
+  body.position.y = 4.8;
+  body.castShadow = !isSoftwareGl;
+  group.add(body);
+
+  // قرنیز فیروزه‌ای بالا
+  const roofBand = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.55, 11.7), trimMat);
+  roofBand.position.y = 9.75;
+  group.add(roofBand);
+
+  // نوارهای شیشه‌ای طبقات
+  for (let f = 0; f < 2; f++) {
+    const winBand = new THREE.Mesh(new THREE.BoxGeometry(9.28, 1.35, 9.2), glassMat);
+    winBand.position.y = 4.2 + f * 2.8;
+    group.add(winBand);
+  }
+
+  // سایبان ورودی در سمت جاده (-X چون بیمارستان در سمت راست جاده قرار می‌گیرد)
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, 4.4), trimMat);
+  canopy.position.set(-5.6, 2.75, 0);
+  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 3.2), glassMat);
+  doorGlass.position.set(-4.65, 1.25, 0);
+  group.add(canopy, doorGlass);
+
+  // تابلو و صلیب قرمز بیمارستان
+  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.2, 2.2), wallMat);
+  signBoard.position.set(-4.72, 7.2, 0);
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.5, 0.44), redEmblemMat);
+  crossV.position.set(-4.74, 7.2, 0);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 1.5), redEmblemMat);
+  crossH.position.set(-4.74, 7.2, 0);
+  group.add(signBoard, crossV, crossH);
+
+  addContactShadow(group, 11.5, 13.5, 0.42);
+  return group;
+}
+
+/**
+ * تقاطع هم‌سطح ریل قطار با تراورس‌های چوبی، ریل‌های فولادی و چراغ چشمک‌زن تقاطع
+ */
+export function createRailwayCrossingModel(roadWidth = 14.0, isSoftwareGl = false) {
+  const group = new THREE.Group();
+  const totalSpan = roadWidth + 30;
+
+  const ballast = new THREE.Mesh(
+    new THREE.PlaneGeometry(totalSpan, 3.4),
+    new THREE.MeshStandardMaterial({ color: 0x333942, roughness: 0.96 }),
+  );
+  ballast.rotation.x = -Math.PI / 2;
+  ballast.position.y = 0.015;
+  group.add(ballast);
+
+  const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.92 });
+  const sleeperGeo = new THREE.BoxGeometry(0.36, 0.08, 2.35);
+  for (let x = -totalSpan / 2 + 0.8; x <= totalSpan / 2 - 0.8; x += 1.15) {
+    const sleeper = new THREE.Mesh(sleeperGeo, sleeperMat);
+    sleeper.position.set(x, 0.04, 0);
+    group.add(sleeper);
+  }
+
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.88, roughness: 0.26 });
+  const railGeo = new THREE.BoxGeometry(totalSpan, 0.1, 0.12);
+  [-0.78, 0.78].forEach((rz) => {
+    const rail = new THREE.Mesh(railGeo, railMat);
+    rail.position.set(0, 0.09, rz);
+    group.add(rail);
+  });
+
+  // پایه‌های ضربدری اخطار راه‌آهن (سنت اندرو) با چراغ چشمک‌زن قرمز
+  const crossRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+  const crossWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+  const lampLeftMat = new THREE.MeshBasicMaterial({ color: 0x330b0b, toneMapped: false });
+  const lampRightMat = new THREE.MeshBasicMaterial({ color: 0x330b0b, toneMapped: false });
+
+  [-roadWidth / 2 - 1.35, roadWidth / 2 + 1.35].forEach((px) => {
+    const postGroup = new THREE.Group();
+    postGroup.position.set(px, 0, 2.15);
+
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 3.2, 10), sharedMaterials.pole);
+    pole.position.y = 1.6;
+    pole.castShadow = !isSoftwareGl;
+    postGroup.add(pole);
+
+    const armA = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 0.06), crossWhiteMat);
+    armA.position.set(0, 2.85, 0.07);
+    armA.rotation.z = Math.PI / 4;
+    const armB = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 0.06), crossRedMat);
+    armB.position.set(0, 2.85, 0.08);
+    armB.rotation.z = -Math.PI / 4;
+    postGroup.add(armA, armB);
+
+    const lampHousing = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.28, 0.14), sharedMaterials.darkTrim);
+    lampHousing.position.set(0, 2.1, 0.06);
+    const l1 = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16), lampLeftMat);
+    l1.position.set(-0.22, 2.1, 0.14);
+    const l2 = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16), lampRightMat);
+    l2.position.set(0.22, 2.1, 0.14);
+    postGroup.add(lampHousing, l1, l2);
+
+    group.add(postGroup);
+  });
+
+  group.userData = {
+    updateCrossing(elapsed) {
+      const phase = Math.floor(elapsed * 2.8) % 2 === 0;
+      lampLeftMat.color.setHex(phase ? 0xff1e1e : 0x2b0909);
+      lampRightMat.color.setHex(phase ? 0x2b0909 : 0xff1e1e);
+    },
+  };
+  group.userData.updateCrossing(0);
+  return group;
+}
+
+/**
+ * مدل سه‌بعدی قطار / تراموای شهری
+ */
+export function createTrainModel(isSoftwareGl = false) {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.25,
+    metalness: 0.35,
+    clearcoat: 0.6,
+  });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
+  const winMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.3 });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.9, 13.5), bodyMat);
+  hull.position.y = 1.85;
+  hull.castShadow = !isSoftwareGl;
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.79, 0.45, 13.54), stripeMat);
+  stripe.position.y = 1.25;
+
+  const winStrip = new THREE.Mesh(new THREE.BoxGeometry(2.79, 0.95, 11.4), winMat);
+  winStrip.position.y = 2.25;
+
+  const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.0, 0.12), winMat);
+  cabGlass.position.set(0, 2.25, -6.78);
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.26, 12.8), sharedMaterials.pole);
+  roof.position.y = 3.4;
+
+  const baseSkirt = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.48, 13.2), sharedMaterials.darkTrim);
+  baseSkirt.position.y = 0.35;
+
+  const headLight = new THREE.Mesh(
+    new THREE.CircleGeometry(0.24, 16),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, toneMapped: false }),
+  );
+  headLight.position.set(0, 1.05, -6.79);
+  headLight.rotation.y = Math.PI;
+
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: getLightBeamTexture(),
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 14.0), beamMat);
+  beam.rotation.x = -Math.PI / 2;
+  beam.position.set(0, 0.06, -13.5);
+
+  group.add(hull, stripe, winStrip, cabGlass, roof, baseSkirt, headLight, beam);
+  addContactShadow(group, 3.2, 14.0, 0.5);
+
+  group.userData = {
+    isTrain: true,
+    bodyColor: 0xe2e8f0,
+    setBraking() {},
+    setTurnSignal() {},
+    updateLights() {},
+    spinWheels() {},
+  };
+  return group;
+}
+
+/**
+ * مدل افسر راهنمایی و رانندگی کنار تقاطع
+ */
+export function createPoliceOfficerModel() {
+  const group = new THREE.Group();
+  const navyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+  const vestMat = new THREE.MeshStandardMaterial({
+    color: 0xa3e635,
+    emissive: 0x65a30d,
+    emissiveIntensity: 0.25,
+    roughness: 0.5,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.7 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+
+  const legGeo = new THREE.CapsuleGeometry(0.075, 0.48, 4, 8);
+  const legL = new THREE.Mesh(legGeo, navyMat);
+  legL.position.set(-0.1, 0.36, 0);
+  const legR = new THREE.Mesh(legGeo, navyMat);
+  legR.position.set(0.1, 0.36, 0);
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.46, 4, 8), vestMat);
+  torso.position.set(0, 1.06, 0);
+
+  const armDown = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.36, 4, 6), navyMat);
+  armDown.position.set(-0.25, 1.04, 0);
+
+  // دست بالا برای علامت ایست
+  const armUp = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 4, 6), navyMat);
+  armUp.position.set(0.28, 1.38, 0.08);
+  armUp.rotation.z = -0.35;
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), skinMat);
+  head.position.set(0, 1.58, 0);
+
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.12, 12), capMat);
+  cap.position.set(0, 1.71, 0);
+
+  group.add(legL, legR, torso, armDown, armUp, head, cap);
+  addContactShadow(group, 0.7, 0.7, 0.35);
   return group;
 }

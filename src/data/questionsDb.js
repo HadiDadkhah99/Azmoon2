@@ -18,7 +18,7 @@ export const QUESTIONS_DB = [
     id: 'sign-01',
     category: 'signs',
     scenarioType: 'sign',
-    sceneConfig: { signKey: 'stop', shape: 'octagon', roadType: 'urban' },
+    sceneConfig: { signKey: 'stop', shape: 'octagon', roadType: 'urban', hardBrake: true },
     question: 'با مشاهده این تابلوی هشت‌ضلعی در تقاطع، راننده چه وظیفه‌ای دارد؟',
     options: [
       'در صورت نبود خودرو فقط سرعت را کم کند و عبور نماید',
@@ -183,7 +183,7 @@ export const QUESTIONS_DB = [
     id: 'sign-12',
     category: 'signs',
     scenarioType: 'sign',
-    sceneConfig: { signKey: 'speed_30', shape: 'circle', roadType: 'urban' },
+    sceneConfig: { signKey: 'speed_30', shape: 'circle', roadType: 'urban', hospital: true },
     question: 'این تابلوی «حداکثر سرعت ۳۰» معمولاً در چه معابری نصب می‌شود؟',
     options: [
       'آزادراه‌ها و بزرگراه‌های برون‌شهری',
@@ -243,7 +243,7 @@ export const QUESTIONS_DB = [
     id: 'sign-16',
     category: 'signs',
     scenarioType: 'sign',
-    sceneConfig: { signKey: 'no_horn', shape: 'circle', roadType: 'urban' },
+    sceneConfig: { signKey: 'no_horn', shape: 'circle', roadType: 'urban', hospital: true },
     question: 'این تابلو چه ممنوعیتی را اعلام می‌کند؟',
     options: [
       'استفاده از چراغ نور بالا ممنوع',
@@ -333,7 +333,7 @@ export const QUESTIONS_DB = [
     id: 'sign-22',
     category: 'signs',
     scenarioType: 'sign',
-    sceneConfig: { signKey: 'warn_slippery', shape: 'triangle', roadType: 'highway' },
+    sceneConfig: { signKey: 'warn_slippery', shape: 'triangle', roadType: 'highway', hardBrake: true },
     question: 'با مشاهده این تابلوی اخطاری، راننده باید به چه نکته‌ای توجه کند؟',
     options: [
       'جاده لغزنده است؛ باید از ترمز ناگهانی و تغییر مسیر سریع خودداری کرد',
@@ -468,7 +468,7 @@ export const QUESTIONS_DB = [
     id: 'sign-31',
     category: 'signs',
     scenarioType: 'sign',
-    sceneConfig: { signKey: 'warn_railway', shape: 'triangle', roadType: 'highway' },
+    sceneConfig: { signKey: 'warn_railway', shape: 'triangle', roadType: 'highway', railway: true },
     question: 'مشاهده تابلوی مثلثی با تصویر قطار (لوکوموتیو) نشانگر چیست؟',
     options: [
       'ایستگاه مترو شهری',
@@ -697,7 +697,7 @@ export const QUESTIONS_DB = [
     id: 'row-14',
     category: 'right_of_way',
     scenarioType: 'intersection',
-    sceneConfig: { kind: 'equal_4way', rightCar: false, leftCar: true, frontCar: false, policeOfficer: true },
+    sceneConfig: { kind: 'equal_4way', rightCar: false, leftCar: true, frontCar: false, policeOfficer: true, emergencyType: 'police' },
     question: 'در یک تقاطع هم‌زمان چراغ راهنمایی سبز است اما افسر راهنمایی و رانندگی دستور توقف می‌دهد. راننده از کدام فرمان پیروی می‌کند؟',
     options: [
       'چراغ راهنمایی سبز',
@@ -727,7 +727,7 @@ export const QUESTIONS_DB = [
     id: 'row-16',
     category: 'right_of_way',
     scenarioType: 'intersection',
-    sceneConfig: { kind: 'equal_4way', rightCar: true, leftCar: false, frontCar: false, tram: true },
+    sceneConfig: { kind: 'equal_4way', rightCar: true, leftCar: false, frontCar: false, tram: true, railway: true },
     question: 'در تقاطع خط راه‌آهن یا قطار شهری (تراموا) هم‌سطح با جاده، حق تقدم عبور با کیست؟',
     options: [
       'خودروی سواری سمت راست',
@@ -768,6 +768,21 @@ export const QUESTIONS_DB = [
     correctIndex: 1,
     explanation: 'برای گردش به چپ یا دور زدن میدان باید از خط درونی استفاده کنید و پیش از خروجی موردنظر به خط بیرونی بروید.',
   },
+  {
+    id: 'row-19',
+    category: 'right_of_way',
+    scenarioType: 'intersection',
+    sceneConfig: { kind: 'emergency', emergencyType: 'police', rightCar: true, leftCar: false, playerTurn: 'straight' },
+    question: 'در این تقاطع، خودروی پلیس با چراغ گردان و آژیر روشن از سمت راست نزدیک می‌شود. حق تقدم عبور با کیست؟',
+    options: [
+      'خودروی شما در مسیر مستقیم',
+      'خودروی پلیس که چراغ گردان و آژیر آن روشن است',
+      'خودروی عادی سمت چپ',
+      'هر خودرویی که سرعت بالاتری دارد',
+    ],
+    correctIndex: 1,
+    explanation: 'خودروهای پلیس و امدادی هنگام ماموریت و با چراغ گردان و آژیر روشن در تمامی تقاطع‌ها حق تقدم عبور دارند.',
+  },
 
   // =========================================================
   // ۳. چراغ‌های راهنمایی و عابر پیاده (۱۳ سوال)
@@ -806,7 +821,7 @@ export const QUESTIONS_DB = [
     id: 'light-03',
     category: 'lights_pedestrians',
     scenarioType: 'traffic_light',
-    sceneConfig: { lightState: 'yellow', hasCrosswalk: true },
+    sceneConfig: { lightState: 'yellow', hasCrosswalk: true, hardBrake: true },
     question: 'در حال نزدیک شدن به تقاطع هستید که چراغ از سبز به زرد ثابت تغییر می‌کند. اگر در فاصله ایمن برای توقف هستید چه باید بکنید؟',
     options: [
       'گاز بدهید تا قبل از قرمز شدن عبور کنید',
@@ -821,7 +836,7 @@ export const QUESTIONS_DB = [
     id: 'light-04',
     category: 'lights_pedestrians',
     scenarioType: 'traffic_light',
-    sceneConfig: { lightState: 'red', hasCrosswalk: true },
+    sceneConfig: { lightState: 'red', hasCrosswalk: true, hardBrake: true },
     question: 'هنگام قرمز بودن چراغ راهنمایی، محل صحیح توقف خودرو کجاست؟',
     options: [
       'روی خط‌کشی عابر پیاده',
@@ -1110,7 +1125,7 @@ export const QUESTIONS_DB = [
     id: 'spd-10',
     category: 'speed_highway',
     scenarioType: 'highway',
-    sceneConfig: { highwayType: 'freeway', lineType: 'dashed', weather: 'rain' },
+    sceneConfig: { highwayType: 'freeway', lineType: 'dashed', weather: 'rain', hardBrake: true },
     question: 'در هوای بارانی و جاده خیس، فاصله ایمنی طولی (قانون ۲ ثانیه) به چه میزان باید افزایش یابد؟',
     options: [
       'تغییری نمی‌کند',
@@ -1249,7 +1264,7 @@ export const QUESTIONS_DB = [
     id: 'ovp-05',
     category: 'overtaking_parking',
     scenarioType: 'highway',
-    sceneConfig: { highwayType: 'rural_main', lineType: 'dashed', carAhead: true },
+    sceneConfig: { highwayType: 'rural_main', lineType: 'dashed', overtakingCar: true },
     question: 'اگر خودرویی قصد سبقت گرفتن از شما را دارد، وظیفه شما چیست؟',
     options: [
       'سرعت خود را افزایش دهید تا سبقت نگیرد',
@@ -1264,7 +1279,7 @@ export const QUESTIONS_DB = [
     id: 'ovp-06',
     category: 'overtaking_parking',
     scenarioType: 'safety',
-    sceneConfig: { propType: 'parked_curb' },
+    sceneConfig: { propType: 'parked_curb', hospital: true },
     question: 'حداقل فاصله مجاز برای پارک خودرو از تقاطع‌ها، پیچ‌ها، میادین و ورودی آتش‌نشانی و بیمارستان چقدر است؟',
     options: [
       '۵ متر',
@@ -1384,7 +1399,7 @@ export const QUESTIONS_DB = [
     id: 'ovp-14',
     category: 'overtaking_parking',
     scenarioType: 'highway',
-    sceneConfig: { highwayType: 'rural_main', lineType: 'dashed', carAhead: true },
+    sceneConfig: { highwayType: 'rural_main', lineType: 'dashed', carAhead: true, oncomingCar: true },
     question: 'اگر در حین سبقت متوجه شدید خودرویی از روبرو نزدیک می‌شود و امکان تکمیل سبقت نیست، بهترین اقدام چیست؟',
     options: [
       'گاز را تا انتها فشار دهید',
@@ -1433,7 +1448,7 @@ export const QUESTIONS_DB = [
     id: 'tech-03',
     category: 'technical_safety',
     scenarioType: 'highway',
-    sceneConfig: { highwayType: 'rural_main', lineType: 'dashed', timeOfDay: 'night' },
+    sceneConfig: { highwayType: 'rural_main', lineType: 'dashed', timeOfDay: 'night', oncomingCar: true },
     question: 'در شب هنگام روبرو شدن با خودروی مقابل در جاده دوطرفه، از چه فاصله‌ای باید نور بالا را به نور پایین تغییر داد؟',
     options: [
       '۵۰ متری',
@@ -1463,7 +1478,7 @@ export const QUESTIONS_DB = [
     id: 'tech-05',
     category: 'technical_safety',
     scenarioType: 'safety',
-    sceneConfig: { propType: 'service_bay' },
+    sceneConfig: { propType: 'service_bay', hardBrake: true },
     question: 'عملکرد اصلی سیستم ترمز ضدقفل (ABS) چیست؟',
     options: [
       'کاهش مصرف سوخت در بزرگراه',

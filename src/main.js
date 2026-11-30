@@ -21,10 +21,11 @@ const els = {
   hudCorrect: document.getElementById('hud-correct'),
   hudWrong: document.getElementById('hud-wrong'),
   hudSpeed: document.getElementById('hud-speed'),
-  hudSignal: document.getElementById('hud-signal'),
   btnMute: document.getElementById('btn-mute'),
   iconSound: document.getElementById('icon-sound'),
-  btnMenu: document.getElementById('btn-menu'),
+  junctionPreviewCard: document.getElementById('junction-preview-card'),
+  jpTitle: document.getElementById('jp-title'),
+  junctionPreviewCanvas: document.getElementById('junction-preview-canvas'),
   drivingBar: document.getElementById('driving-bar'),
   drivingStatusText: document.getElementById('driving-status-text'),
   btnBoost: document.getElementById('btn-boost'),
@@ -47,6 +48,8 @@ const els = {
   dbCountLabel: document.getElementById('db-count-label'),
   btnStartOfficial: document.getElementById('btn-start-official'),
   btnStartPractice: document.getElementById('btn-start-practice'),
+  btnRender3d: document.getElementById('btn-render-3d'),
+  btnRender2d: document.getElementById('btn-render-2d'),
   selectCategory: document.getElementById('select-category'),
   menuHistory: document.getElementById('menu-history'),
   lastScoreText: document.getElementById('last-score-text'),
@@ -74,6 +77,7 @@ const state = {
   answeredCurrent: false,
   mistakes: [],
   muted: false,
+  renderMode: '3d', // '3d' | '2d'
   phase: 'menu', // 'menu' | 'driving' | 'question' | 'feedback' | 'results'
 };
 
@@ -111,22 +115,49 @@ const world = new DrivingWorld(els.canvasContainer, {
   onSpeedChange: (kmh) => {
     els.hudSpeed.innerHTML = `${kmh} <small>km/h</small>`;
   },
-  onTurnSignalChange: (sig) => {
-    if (!sig) {
-      els.hudSignal.classList.add('hidden');
-      els.hudSignal.textContent = '';
-    } else {
-      els.hudSignal.classList.remove('hidden');
-      els.hudSignal.textContent = sig === 'left' ? '◀ راهنمای چپ' : 'راهنمای راست ▶';
-    }
-  },
   onReachQuestion: (idx) => {
     openQuestion(idx);
+  },
+  onHardBrake: () => {
+    sfx.playBrake();
+  },
+  onFrameUpdate: (elapsed) => {
+    if (!els.junctionPreviewCard.classList.contains('hidden')) {
+      world.renderJunctionPreview(els.junctionPreviewCanvas, elapsed);
+    }
   },
   onRouteFinished: () => {
     showResults();
   },
 });
+
+function syncRenderModeUI() {
+  const webglOk = world.isWebGLAvailable();
+  if (!webglOk && state.renderMode === '3d') {
+    state.renderMode = '2d';
+  }
+  if (!webglOk) {
+    els.btnRender3d.disabled = true;
+    els.btnRender3d.title = 'مرورگر شما از WebGL2 پشتیبانی نمی‌کند';
+  }
+  const is3d = state.renderMode === '3d';
+  els.btnRender3d.classList.toggle('is-active', is3d);
+  els.btnRender3d.setAttribute('aria-pressed', String(is3d));
+  els.btnRender2d.classList.toggle('is-active', !is3d);
+  els.btnRender2d.setAttribute('aria-pressed', String(!is3d));
+}
+
+function setRenderMode(mode) {
+  if (mode === '3d' && !world.isWebGLAvailable()) {
+    state.renderMode = '2d';
+  } else {
+    state.renderMode = mode;
+  }
+  world.setRenderMode(state.renderMode);
+  syncRenderModeUI();
+}
+
+syncRenderModeUI();
 
 function updateHud() {
   const total = state.deck.length || 30;
@@ -152,11 +183,13 @@ function startExam(mode) {
   els.menuOverlay.classList.add('hidden');
   els.resultsOverlay.classList.add('hidden');
   els.quizDock.classList.add('hidden');
+  els.junctionPreviewCard.classList.add('hidden');
   els.hudTop.classList.remove('hidden');
   els.drivingBar.classList.remove('hidden');
   els.drivingStatusText.textContent = `در حال رانندگی به سمت سوال ${toFa(1)} از ${toFa(state.deck.length)}...`;
 
   updateHud();
+  world.setRenderMode(state.renderMode);
   world.loadExamRoute(state.deck);
 }
 
@@ -191,6 +224,25 @@ function openQuestion(idx) {
     els.qSignWrap.classList.remove('hidden');
   } else {
     els.qSignWrap.classList.add('hidden');
+  }
+
+  const showPreview =
+    q.scenarioType === 'intersection' ||
+    q.scenarioType === 'roundabout' ||
+    q.scenarioType === 'traffic_light';
+  if (showPreview) {
+    els.jpTitle.textContent =
+      q.scenarioType === 'roundabout'
+        ? 'نمای بالا از میدان'
+        : q.scenarioType === 'traffic_light'
+          ? 'نمای بالا از تقاطع چراغ‌دار'
+          : q.sceneConfig?.tram
+            ? 'نمای بالا از تقاطع ریل'
+            : 'نمای بالا از تقاطع';
+    els.junctionPreviewCard.classList.remove('hidden');
+    world.renderJunctionPreview(els.junctionPreviewCanvas, 0);
+  } else {
+    els.junctionPreviewCard.classList.add('hidden');
   }
 
   els.qOptions.innerHTML = '';
@@ -249,11 +301,13 @@ function handleAnswer(selectedIdx) {
     if (idx === q.correctIndex) {
       btn.classList.add('is-correct');
       btn.setAttribute('aria-checked', idx === selectedIdx ? 'true' : 'false');
-      stateBadge.textContent = '✓ صحیح';
+      stateBadge.innerHTML =
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg><span>صحیح</span>';
     } else if (idx === selectedIdx && !isCorrect) {
       btn.classList.add('is-wrong');
       btn.setAttribute('aria-checked', 'true');
-      stateBadge.textContent = '✕ انتخاب شما';
+      stateBadge.innerHTML =
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg><span>انتخاب شما</span>';
     } else {
       btn.classList.add('is-dimmed');
     }
@@ -280,6 +334,7 @@ function continueDriving() {
 
   state.phase = 'driving';
   els.quizDock.classList.add('hidden');
+  els.junctionPreviewCard.classList.add('hidden');
   els.drivingBar.classList.remove('hidden');
   els.drivingStatusText.textContent = `در حال رانندگی به سمت سوال ${toFa(state.currentIndex + 2)} از ${toFa(state.deck.length)}...`;
   world.resumeAfterAnswer();
@@ -298,6 +353,7 @@ function showResults() {
   saveLastHistory(state.correctCount, total, passed);
 
   els.hudTop.classList.add('hidden');
+  els.junctionPreviewCard.classList.add('hidden');
   els.drivingBar.classList.add('hidden');
   els.quizDock.classList.add('hidden');
   els.resultsOverlay.classList.remove('hidden');
@@ -354,6 +410,7 @@ function returnToMenu() {
   state.phase = 'menu';
   world.showMenuMode();
   els.hudTop.classList.add('hidden');
+  els.junctionPreviewCard.classList.add('hidden');
   els.drivingBar.classList.add('hidden');
   els.quizDock.classList.add('hidden');
   els.resultsOverlay.classList.add('hidden');
@@ -363,16 +420,18 @@ function returnToMenu() {
 function toggleMute() {
   state.muted = !state.muted;
   sfx.setMuted(state.muted);
-  els.iconSound.textContent = state.muted ? '🔇' : '🔊';
+  els.btnMute.classList.toggle('is-muted', state.muted);
+  els.btnMute.setAttribute('aria-pressed', String(state.muted));
 }
 
 // رویدادهای دکمه‌ها
+els.btnRender3d.addEventListener('click', () => setRenderMode('3d'));
+els.btnRender2d.addEventListener('click', () => setRenderMode('2d'));
 els.btnStartOfficial.addEventListener('click', () => startExam('official'));
 els.btnStartPractice.addEventListener('click', () => startExam('practice'));
 els.btnNext.addEventListener('click', continueDriving);
 els.btnToggleCam.addEventListener('click', () => world.toggleCameraAngle());
 els.btnMute.addEventListener('click', toggleMute);
-els.btnMenu.addEventListener('click', returnToMenu);
 els.btnBackMenu.addEventListener('click', returnToMenu);
 els.btnRetry.addEventListener('click', () => startExam(state.mode));
 
@@ -447,5 +506,37 @@ window.addEventListener('keyup', (e) => {
     world.setSteer(0);
   }
 });
+
+// جلوگیری از کپی، انتخاب متن و منوی راست‌کلیک برای حس اپلیکیشن اندروید
+['contextmenu', 'copy', 'cut', 'selectstart', 'dragstart'].forEach((evt) => {
+  document.addEventListener(evt, (e) => {
+    e.preventDefault();
+  });
+});
+
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && ['c', 'x', 'a', 's', 'u'].includes(e.key.toLowerCase())) {
+    e.preventDefault();
+  }
+});
+
+// افکت موج لمسی (Material Ripple) روی دکمه‌ها
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!prefersReducedMotion) {
+  document.addEventListener('pointerdown', (e) => {
+    const btn = e.target?.closest?.('button');
+    if (!btn || btn.disabled) return;
+    const rect = btn.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height);
+    const ripple = document.createElement('span');
+    ripple.className = 'md-ripple';
+    ripple.style.width = `${size}px`;
+    ripple.style.height = `${size}px`;
+    ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
+    ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
+    btn.appendChild(ripple);
+    window.setTimeout(() => ripple.remove(), 450);
+  });
+}
 
 loadLastHistory();
