@@ -40,6 +40,295 @@ const ATMOSPHERES = [
   { name: 'صبح خنک', sky: 0x94b8d7, fog: 0xb0cbe0, sunColor: 0xffffff, sunIntensity: 1.45, hemiSky: 0xbae6fd, hemiGround: 0x475569 },
 ];
 
+const VEHICLE_PALETTE = [
+  0xdc2626, // قرمز
+  0x2563eb, // آبی متالیک
+  0x059669, // سبز یشمی
+  0xf59e0b, // زرد تاکسی
+  0xf8fafc, // سفید صدفی
+  0x475569, // نوک‌مدادی
+  0x0284c7, // آبی آسمانی
+  0x7c3aed, // بنفش
+  0x991b1b, // زرشکی
+  0x0f766e, // سبز آبی
+  0xea580c, // نارنجی
+  0x1e293b, // سرمه‌ای
+];
+
+function pickDistinctColors(count, exclude = []) {
+  const pool = VEHICLE_PALETTE.filter((c) => !exclude.includes(c));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, count);
+}
+
+const NAMED_VEHICLE_COLORS = {
+  red: 0xdc2626,
+  blue: 0x2563eb,
+  green: 0x16a34a,
+  yellow: 0xf59e0b,
+  white: 0xf1f5f9,
+  silver: 0x64748b,
+  orange: 0xf97316,
+  purple: 0x7c3aed,
+};
+
+function resolveNamedColor(name, fallbackHex) {
+  return NAMED_VEHICLE_COLORS[name] ?? fallbackHex;
+}
+
+function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerExitTurn, pullOverNeeded) {
+  const pts = [];
+  const armDist = halfBox + 16.0;
+  const shoulderOff = ROAD_WIDTH / 2 - 0.98;
+  const parkDist = halfBox + 17.5;
+  const arcSteps = 12;
+
+  let exitArm = 'west';
+  if (arm === 'right') {
+    exitArm = turn === 'right' ? 'north' : turn === 'left' ? 'south' : 'west';
+    if (turn === 'straight') {
+      pts.push({ x: -halfBox - 1.5, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: null });
+      pts.push({ x: -armDist, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: null });
+    } else if (turn === 'right') {
+      const r = halfBox - LANE_RIGHT_X;
+      const cx = halfBox;
+      const cz = scenarioLocalZ - halfBox;
+      for (let s = 1; s <= arcSteps; s++) {
+        const a = (s / arcSteps) * (Math.PI / 2);
+        pts.push({ x: cx - r * Math.sin(a), z: cz + r * Math.cos(a), turnSignal: 'right' });
+      }
+      pts.push({ x: LANE_RIGHT_X, z: scenarioLocalZ - armDist, turnSignal: null });
+    } else {
+      const r = halfBox + LANE_RIGHT_X;
+      const cx = halfBox;
+      const cz = scenarioLocalZ + halfBox;
+      for (let s = 1; s <= arcSteps; s++) {
+        const a = (s / arcSteps) * (Math.PI / 2);
+        pts.push({ x: cx - r * Math.sin(a), z: cz - r * Math.cos(a), turnSignal: 'left' });
+      }
+      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + armDist, turnSignal: null });
+    }
+  } else if (arm === 'left') {
+    exitArm = turn === 'right' ? 'south' : turn === 'left' ? 'north' : 'east';
+    if (turn === 'straight') {
+      pts.push({ x: halfBox + 1.5, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: null });
+      pts.push({ x: armDist, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: null });
+    } else if (turn === 'right') {
+      const r = halfBox - LANE_RIGHT_X;
+      const cx = -halfBox;
+      const cz = scenarioLocalZ + halfBox;
+      for (let s = 1; s <= arcSteps; s++) {
+        const a = (s / arcSteps) * (Math.PI / 2);
+        pts.push({ x: cx + r * Math.sin(a), z: cz - r * Math.cos(a), turnSignal: 'right' });
+      }
+      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + armDist, turnSignal: null });
+    } else {
+      const r = halfBox + LANE_RIGHT_X;
+      const cx = -halfBox;
+      const cz = scenarioLocalZ - halfBox;
+      for (let s = 1; s <= arcSteps; s++) {
+        const a = (s / arcSteps) * (Math.PI / 2);
+        pts.push({ x: cx + r * Math.sin(a), z: cz + r * Math.cos(a), turnSignal: 'left' });
+      }
+      pts.push({ x: LANE_RIGHT_X, z: scenarioLocalZ - armDist, turnSignal: null });
+    }
+  } else if (arm === 'front') {
+    exitArm = turn === 'right' ? 'west' : turn === 'left' ? 'east' : 'south';
+    if (turn === 'straight') {
+      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + halfBox + 1.5, turnSignal: null });
+      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + armDist, turnSignal: null });
+    } else if (turn === 'right') {
+      const r = halfBox - LANE_RIGHT_X;
+      const cx = -halfBox;
+      const cz = scenarioLocalZ - halfBox;
+      for (let s = 1; s <= arcSteps; s++) {
+        const a = (s / arcSteps) * (Math.PI / 2);
+        pts.push({ x: cx + r * Math.cos(a), z: cz + r * Math.sin(a), turnSignal: 'right' });
+      }
+      pts.push({ x: -armDist, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: null });
+    } else {
+      const r = halfBox + LANE_RIGHT_X;
+      const cx = halfBox;
+      const cz = scenarioLocalZ - halfBox;
+      for (let s = 1; s <= arcSteps; s++) {
+        const a = (s / arcSteps) * (Math.PI / 2);
+        pts.push({ x: cx - r * Math.cos(a), z: cz + r * Math.sin(a), turnSignal: 'left' });
+      }
+      pts.push({ x: armDist, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: null });
+    }
+  }
+
+  const playerTargetArm =
+    playerExitTurn === 'right' ? 'east' : playerExitTurn === 'left' ? 'west' : 'north';
+  const sameExitAsPlayer = pullOverNeeded && exitArm === playerTargetArm;
+
+  if (sameExitAsPlayer) {
+    if (exitArm === 'north') {
+      pts.push({ x: LANE_RIGHT_X, z: scenarioLocalZ - halfBox - 8.5, turnSignal: 'right' });
+      pts.push({ x: shoulderOff, z: scenarioLocalZ - parkDist, turnSignal: 'right', park: true });
+    } else if (exitArm === 'west') {
+      pts.push({ x: -halfBox - 8.5, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: 'right' });
+      pts.push({ x: -parkDist, z: scenarioLocalZ - shoulderOff, turnSignal: 'right', park: true });
+    } else if (exitArm === 'east') {
+      pts.push({ x: halfBox + 8.5, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: 'right' });
+      pts.push({ x: parkDist, z: scenarioLocalZ + shoulderOff, turnSignal: 'right', park: true });
+    }
+  } else {
+    const endParkDist = halfBox + 22.0;
+    if (exitArm === 'north') {
+      pts.push({ x: shoulderOff, z: scenarioLocalZ - endParkDist, turnSignal: 'right', park: true });
+    } else if (exitArm === 'south') {
+      pts.push({ x: -shoulderOff, z: scenarioLocalZ + endParkDist, turnSignal: 'right', park: true });
+    } else if (exitArm === 'west') {
+      pts.push({ x: -endParkDist, z: scenarioLocalZ - shoulderOff, turnSignal: 'right', park: true });
+    } else if (exitArm === 'east') {
+      pts.push({ x: endParkDist, z: scenarioLocalZ + shoulderOff, turnSignal: 'right', park: true });
+    }
+  }
+
+  return pts;
+}
+
+function buildRoundaboutEntryPath(arm, turn, rbZ, plazaR, armLen) {
+  const pts = [];
+  const r = 12.25;
+  const shoulderOff = ROAD_WIDTH / 2 - 0.98;
+  const parkDist = armLen + 11.5;
+
+  let startTheta = Math.PI - 0.22;
+  let exitArm = 'east';
+  if (arm === 'west') {
+    pts.push({ x: -plazaR - 2.0, z: rbZ + LANE_RIGHT_X, turnSignal: turn === 'right' ? 'right' : 'left' });
+    startTheta = Math.PI - 0.22;
+    exitArm = turn === 'right' ? 'south' : turn === 'left' ? 'north' : 'east';
+  } else if (arm === 'north') {
+    pts.push({ x: -LANE_RIGHT_X, z: rbZ - plazaR - 2.0, turnSignal: turn === 'right' ? 'right' : 'left' });
+    startTheta = -Math.PI / 2 - 0.22;
+    exitArm = turn === 'right' ? 'west' : turn === 'left' ? 'east' : 'south';
+  } else {
+    pts.push({ x: plazaR + 2.0, z: rbZ - LANE_RIGHT_X, turnSignal: turn === 'right' ? 'right' : 'left' });
+    startTheta = -0.22;
+    exitArm = turn === 'right' ? 'north' : turn === 'left' ? 'south' : 'west';
+  }
+
+  const sweep = turn === 'right' ? Math.PI * 0.36 : turn === 'left' ? Math.PI * 1.36 : Math.PI * 0.86;
+  const steps = Math.max(10, Math.round((sweep / Math.PI) * 18));
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const th = startTheta - sweep * t;
+    pts.push({
+      x: Math.cos(th) * r,
+      z: rbZ + Math.sin(th) * r,
+      turnSignal: t > 0.72 ? 'right' : turn === 'right' ? 'right' : 'left',
+    });
+  }
+
+  if (exitArm === 'south') {
+    pts.push({ x: -LANE_RIGHT_X, z: rbZ + plazaR + 2.5, turnSignal: 'right' });
+    pts.push({ x: -shoulderOff, z: rbZ + parkDist, turnSignal: 'right', park: true });
+  } else if (exitArm === 'east') {
+    pts.push({ x: plazaR + 2.5, z: rbZ + LANE_RIGHT_X, turnSignal: 'right' });
+    pts.push({ x: parkDist, z: rbZ + shoulderOff, turnSignal: 'right', park: true });
+  } else if (exitArm === 'north') {
+    pts.push({ x: LANE_RIGHT_X, z: rbZ - plazaR - 2.5, turnSignal: 'right' });
+    pts.push({ x: shoulderOff, z: rbZ - parkDist, turnSignal: 'right', park: true });
+  } else {
+    pts.push({ x: -plazaR - 2.5, z: rbZ - LANE_RIGHT_X, turnSignal: 'right' });
+    pts.push({ x: -parkDist, z: rbZ - shoulderOff, turnSignal: 'right', park: true });
+  }
+
+  return pts;
+}
+
+function computeIntersectionWaves(participants) {
+  // participants: array of { id: 'player'|'right'|'left'|'front', isMain, isEmergency, turn }
+  const beats = new Map();
+  participants.forEach((p) => beats.set(p.id, new Set()));
+
+  const clockwiseNext = {
+    left: 'player',
+    player: 'right',
+    right: 'front',
+    front: 'left',
+  };
+  const oppositeOf = {
+    player: 'front',
+    front: 'player',
+    right: 'left',
+    left: 'right',
+  };
+
+  for (let i = 0; i < participants.length; i++) {
+    for (let j = 0; j < participants.length; j++) {
+      if (i === j) continue;
+      const a = participants[i];
+      const b = participants[j];
+      if (a.isEmergency && !b.isEmergency) {
+        beats.get(a.id).add(b.id);
+        continue;
+      }
+      if (!a.isEmergency && b.isEmergency) continue;
+
+      if (a.isMain && !b.isMain) {
+        beats.get(a.id).add(b.id);
+        continue;
+      }
+      if (!a.isMain && b.isMain) continue;
+
+      if (clockwiseNext[b.id] === a.id) {
+        beats.get(a.id).add(b.id);
+      } else if (oppositeOf[a.id] === b.id) {
+        if (a.turn !== 'left' && b.turn === 'left') {
+          beats.get(a.id).add(b.id);
+        }
+      }
+    }
+  }
+
+  const inDeg = new Map();
+  participants.forEach((p) => inDeg.set(p.id, 0));
+  for (const [, set] of beats) {
+    for (const target of set) {
+      inDeg.set(target, (inDeg.get(target) || 0) + 1);
+    }
+  }
+
+  const waves = new Map();
+  const remaining = new Set(participants.map((p) => p.id));
+  const turnRank = { straight: 0, right: 1, left: 2 };
+  const armRank = { right: 0, front: 1, player: 2, left: 3 };
+  const byId = new Map(participants.map((p) => [p.id, p]));
+  let wave = 0;
+
+  while (remaining.size > 0) {
+    const ready = [...remaining].filter((id) => (inDeg.get(id) || 0) === 0);
+    const pool = ready.length > 0 ? ready : [...remaining];
+    pool.sort((idA, idB) => {
+      const a = byId.get(idA);
+      const b = byId.get(idB);
+      if (a.isEmergency !== b.isEmergency) return a.isEmergency ? -1 : 1;
+      if (a.isMain !== b.isMain) return a.isMain ? -1 : 1;
+      const tDiff = (turnRank[a.turn] ?? 0) - (turnRank[b.turn] ?? 0);
+      if (tDiff !== 0) return tDiff;
+      return (armRank[idA] ?? 9) - (armRank[idB] ?? 9);
+    });
+    // انتخاب دقیقاً یک خودرو در هر نوبت تا هیچ دو خودرویی همزمان وارد تقاطع نشوند
+    const chosenId = ready.length > 0 ? pool[0] : (pool.find((id) => id !== 'player') || pool[0]);
+    waves.set(chosenId, wave);
+    remaining.delete(chosenId);
+    for (const target of beats.get(chosenId) || []) {
+      if (remaining.has(target)) {
+        inDeg.set(target, Math.max(0, (inDeg.get(target) || 0) - 1));
+      }
+    }
+    wave++;
+  }
+  return waves;
+}
+
 function localToWorld(sx, sz, h, lx, lz) {
   const cosH = Math.cos(h);
   const sinH = Math.sin(h);
@@ -833,6 +1122,9 @@ export class DrivingWorld {
       turnSignal: opts.turnSignal || null,
       speedScale: opts.speedScale ?? 1,
       questionTriggerIdx: opts.questionTriggerIdx ?? null,
+      isOvertake: !!opts.isOvertake,
+      isOvertakeStart: !!opts.isOvertakeStart,
+      noCrossCenter: !!opts.noCrossCenter,
     });
     return this.waypoints.length - 1;
   }
@@ -1152,14 +1444,16 @@ export class DrivingWorld {
       });
 
       if (crossIsMain) {
-        const ySign = createSignPostModel('yield', 'inverted_triangle', this.isSoftwareGl);
+        const signKey = cfg.stopSign ? 'stop' : 'yield';
+        const signShape = cfg.stopSign ? 'octagon' : 'inverted_triangle';
+        const ySign = createSignPostModel(signKey, signShape, this.isSoftwareGl);
         ySign.position.set(playerRoadW / 2 + 1.1, 0, scenarioLocalZ + halfBox + 0.8);
         segGroup.add(ySign);
         this.static2dRefs.push({
           type: 'sign',
           obj: ySign,
-          signKey: 'yield',
-          shape: 'inverted_triangle',
+          signKey,
+          shape: signShape,
         });
       } else if (playerIsMain) {
         const pSign = createSignPostModel('priority_road', 'diamond', this.isSoftwareGl);
@@ -1173,6 +1467,14 @@ export class DrivingWorld {
         });
       }
 
+      if (cfg.trafficLightState) {
+        const jLight = createTrafficLightModel(cfg.trafficLightState, this.isSoftwareGl);
+        jLight.position.set(playerRoadW / 2 + 1.15, 0, scenarioLocalZ + halfBox + 0.9);
+        segGroup.add(jLight);
+        this.trafficLights.push(jLight);
+        this.static2dRefs.push({ type: 'trafficLight', obj: jLight });
+      }
+
       if (cfg.policeOfficer) {
         const officer = createPoliceOfficerModel();
         officer.position.set(playerRoadW / 2 + 0.65, 0, scenarioLocalZ + halfBox - 1.2);
@@ -1181,14 +1483,130 @@ export class DrivingWorld {
         this.static2dRefs.push({ type: 'officer', obj: officer });
       }
 
-      const carColors = [0xdc2626, 0x2563eb, 0xfacc15];
-      let hasPriorityTraffic = false;
-      const shoulderOffset = ROAD_WIDTH / 2 - 0.98;
+      if (cfg.pedestrian) {
+        const jPed = createPedestrianModel(0x38bdf8);
+        jPed.position.set(halfBox + 3.2, 0, scenarioLocalZ + 5.2);
+        jPed.rotation.y = Math.PI;
+        segGroup.add(jPed);
+        this.pedestrianActors.push({
+          mesh: jPed,
+          questionIdx: idx,
+          dirX: 0,
+          dirZ: -1,
+          targetZ: scenarioLocalZ - 5.4,
+          active: false,
+          cleared: false,
+        });
+      }
 
-      const allowRandomEmergencyCross =
-        (crossIsMain || isTJunction) && !cfg.motorcycle && Math.random() < 0.14;
-      const randomEmergType = Math.random() < 0.5 ? 'police' : 'ambulance';
-      const crossHasPriority = isMainVsSide ? !!cfg.yieldForPlayer : true;
+      const mentionsRedRight = /قرمز/.test(q.question || '');
+      const mentionsBlueLeft = /آبی/.test(q.question || '');
+      const reservedColors = [];
+      if (cfg.rightColor) reservedColors.push(resolveNamedColor(cfg.rightColor, 0xdc2626));
+      else if (mentionsRedRight) reservedColors.push(0xdc2626);
+      if (cfg.leftColor) reservedColors.push(resolveNamedColor(cfg.leftColor, 0x2563eb));
+      else if (mentionsBlueLeft) reservedColors.push(0x2563eb);
+      if (cfg.frontColor) reservedColors.push(resolveNamedColor(cfg.frontColor, 0x16a34a));
+
+      const randColors = pickDistinctColors(4, reservedColors);
+      let randColorIdx = 0;
+      const nextColor = () => randColors[randColorIdx++ % randColors.length];
+
+      const hasRight = !cfg.tram && !!(cfg.rightCar || cfg.crossCar);
+      const hasLeft = !cfg.tram && !!cfg.leftCar;
+      const hasFront = !cfg.tram && !isTJunction && !!cfg.frontCar;
+
+      const rightTurn = cfg.rightCarTurn || 'straight';
+      const leftTurn = cfg.leftCarTurn || 'straight';
+      const frontTurn = cfg.frontCarTurn || 'straight';
+
+      const hasExplicitEmergency =
+        cfg.rightType === 'police' ||
+        cfg.rightType === 'ambulance' ||
+        cfg.leftType === 'police' ||
+        cfg.leftType === 'ambulance' ||
+        cfg.frontType === 'police' ||
+        cfg.frontType === 'ambulance';
+
+      const rightType =
+        cfg.rightType ||
+        (cfg.kind === 'emergency' && !hasExplicitEmergency && hasRight
+          ? cfg.emergencyType || 'police'
+          : cfg.motorcycle && hasRight && !hasFront && !hasLeft
+            ? 'motorcycle'
+            : 'car');
+      const leftType =
+        cfg.leftType ||
+        (cfg.kind === 'emergency' && !hasExplicitEmergency && hasLeft
+          ? cfg.emergencyType || 'ambulance'
+          : cfg.motorcycle && hasLeft && !hasRight && !hasFront
+            ? 'motorcycle'
+            : 'car');
+      const frontType =
+        cfg.frontType ||
+        (cfg.motorcycle && hasFront ? 'motorcycle' : 'car');
+
+      const participants = [
+        {
+          id: 'player',
+          isMain: isTJunction ? false : isMainVsSide ? !cfg.yieldForPlayer : true,
+          isEmergency: false,
+          turn: exitTurn,
+        },
+      ];
+      if (hasRight) {
+        participants.push({
+          id: 'right',
+          isMain: isTJunction ? true : isMainVsSide ? !!cfg.yieldForPlayer : true,
+          isEmergency: rightType === 'police' || rightType === 'ambulance',
+          turn: rightTurn,
+        });
+      }
+      if (hasLeft) {
+        participants.push({
+          id: 'left',
+          isMain: isTJunction ? true : isMainVsSide ? !!cfg.yieldForPlayer : true,
+          isEmergency: leftType === 'police' || leftType === 'ambulance',
+          turn: leftTurn,
+        });
+      }
+      if (hasFront) {
+        participants.push({
+          id: 'front',
+          isMain: isMainVsSide ? !cfg.yieldForPlayer : true,
+          isEmergency: frontType === 'police' || frontType === 'ambulance',
+          turn: frontTurn,
+        });
+      }
+
+      const waves = computeIntersectionWaves(participants);
+      const playerWave = cfg.tram ? 1 : (waves.get('player') ?? 0);
+      let hasPriorityTraffic = false;
+
+      const createSpecVehicle = (type, namedColor, turnSig, fallbackColor) => {
+        const isEmerg = type === 'police' || type === 'ambulance';
+        const isTaxi = type === 'taxi';
+        const col = isEmerg
+          ? 0xf8fafc
+          : isTaxi
+            ? 0xf59e0b
+            : resolveNamedColor(namedColor, fallbackColor);
+        if (type === 'motorcycle') {
+          return createMotorcycleModel({
+            color: col,
+            isSoftwareGl: this.isSoftwareGl,
+            turnSignal: turnSig,
+          });
+        }
+        return createCarModel({
+          color: col,
+          isTaxi,
+          isEmergency: isEmerg,
+          emergencyType: isEmerg ? type : null,
+          isSoftwareGl: this.isSoftwareGl,
+          turnSignal: turnSig,
+        });
+      };
 
       if (cfg.tram) {
         const train = createTrainModel(this.isSoftwareGl);
@@ -1202,133 +1620,130 @@ export class DrivingWorld {
           speed: 14.5,
           active: false,
           hasPriority: true,
+          actorWave: 0,
           isTrain: true,
           junctionType: 'rightCar',
           scenarioLocalZ,
           halfBox,
         });
         hasPriorityTraffic = true;
-      } else if (cfg.rightCar || cfg.crossCar) {
-        const isRightEmerg =
-          (cfg.kind === 'emergency' && cfg.rightCar) || allowRandomEmergencyCross;
-        const emergKind =
-          cfg.kind === 'emergency' ? cfg.emergencyType || 'police' : randomEmergType;
-        const useMoto = !!cfg.motorcycle && !isRightEmerg && !cfg.frontCar;
-        const rCar = useMoto
-          ? createMotorcycleModel({
-              color: 0xdc2626,
-              isSoftwareGl: this.isSoftwareGl,
-              turnSignal: cfg.rightCarTurn || null,
-            })
-          : createCarModel({
-              color: isRightEmerg ? 0xf8fafc : carColors[0],
-              isEmergency: isRightEmerg,
-              emergencyType: isRightEmerg ? emergKind : null,
-              isSoftwareGl: this.isSoftwareGl,
-              turnSignal: cfg.rightCarTurn || null,
-            });
+      }
+
+      if (hasRight) {
+        const w = waves.get('right') ?? 0;
+        const rCar = createSpecVehicle(
+          rightType,
+          cfg.rightColor || (mentionsRedRight ? 'red' : null),
+          rightTurn === 'straight' ? null : rightTurn,
+          nextColor(),
+        );
         rCar.rotation.y = Math.PI / 2;
-        rCar.position.set(halfBox + 2.5, 0, scenarioLocalZ - 2.3);
+        rCar.position.set(halfBox + 2.5, 0, scenarioLocalZ - LANE_RIGHT_X);
         segGroup.add(rCar);
+        const beforePlayer = w < playerWave;
+        const localPath = buildIntersectionActorPath(
+          'right',
+          rightTurn,
+          scenarioLocalZ,
+          halfBox,
+          exitTurn,
+          beforePlayer,
+        );
         this.trafficActors.push({
           mesh: rCar,
           questionIdx: idx,
           dir: new THREE.Vector3(-1, 0, 0),
-          speed: isRightEmerg ? 13.0 : 11.0,
+          speed: rightType === 'police' || rightType === 'ambulance' ? 13.5 : 12.0,
           active: false,
-          hasPriority: crossHasPriority,
-          waitForPlayerToClear: !crossHasPriority,
+          hasPriority: beforePlayer,
+          actorWave: w,
+          waitForPlayerToClear: w > playerWave,
+          localPath,
+          pathIdx: 0,
+          clearedJunction: false,
           junctionType: 'rightCar',
           scenarioLocalZ,
           halfBox,
-          pullOverWing: crossHasPriority && exitTurn === 'left' ? 'negX' : null,
-          pullOverStartZ: scenarioLocalZ - 2.3,
-          pullOverShoulderZ: scenarioLocalZ - shoulderOffset,
-          pullOverStartX: -halfBox - 1.0,
-          pullOverParkX: -halfBox - 15.5,
         });
-        if (crossHasPriority) hasPriorityTraffic = true;
+        if (beforePlayer) hasPriorityTraffic = true;
       }
 
-      if (cfg.leftCar) {
-        const isEmerg = cfg.kind === 'emergency';
-        const emergKind = cfg.emergencyType || 'ambulance';
-        const leftPriority = isEmerg;
-        const useMoto = !!cfg.motorcycle && !isEmerg && !cfg.rightCar && !cfg.crossCar && !cfg.frontCar;
-        const lCar = useMoto
-          ? createMotorcycleModel({
-              color: 0x2563eb,
-              isSoftwareGl: this.isSoftwareGl,
-              turnSignal: cfg.leftCarTurn || null,
-            })
-          : createCarModel({
-              color: isEmerg ? 0xf8fafc : carColors[1],
-              isEmergency: isEmerg,
-              emergencyType: isEmerg ? emergKind : null,
-              isSoftwareGl: this.isSoftwareGl,
-              turnSignal: cfg.leftCarTurn || null,
-            });
+      if (hasLeft) {
+        const w = waves.get('left') ?? 0;
+        const lCar = createSpecVehicle(
+          leftType,
+          cfg.leftColor || (mentionsBlueLeft ? 'blue' : null),
+          leftTurn === 'straight' ? null : leftTurn,
+          nextColor(),
+        );
         lCar.rotation.y = -Math.PI / 2;
-        lCar.position.set(-halfBox - 2.5, 0, scenarioLocalZ + 2.3);
+        lCar.position.set(-halfBox - 2.5, 0, scenarioLocalZ + LANE_RIGHT_X);
         segGroup.add(lCar);
+        const beforePlayer = w < playerWave;
+        const localPath = buildIntersectionActorPath(
+          'left',
+          leftTurn,
+          scenarioLocalZ,
+          halfBox,
+          exitTurn,
+          beforePlayer,
+        );
         this.trafficActors.push({
           mesh: lCar,
           questionIdx: idx,
           dir: new THREE.Vector3(1, 0, 0),
-          speed: isEmerg ? 12.5 : 11.0,
+          speed: leftType === 'police' || leftType === 'ambulance' ? 13.5 : 12.0,
           active: false,
-          hasPriority: leftPriority,
-          waitForPlayerToClear: !leftPriority,
+          hasPriority: beforePlayer,
+          actorWave: w,
+          waitForPlayerToClear: w > playerWave,
+          localPath,
+          pathIdx: 0,
+          clearedJunction: false,
           junctionType: 'leftCar',
           scenarioLocalZ,
           halfBox,
-          pullOverWing: leftPriority && exitTurn === 'right' ? 'posX' : null,
-          pullOverStartZ: scenarioLocalZ + 2.3,
-          pullOverShoulderZ: scenarioLocalZ + shoulderOffset,
-          pullOverStartX: halfBox + 1.0,
-          pullOverParkX: halfBox + 15.5,
         });
-        if (leftPriority) hasPriorityTraffic = true;
+        if (beforePlayer) hasPriorityTraffic = true;
       }
 
-      if (cfg.frontCar && !isTJunction) {
-        const useMoto = !!cfg.motorcycle;
-        const fCar = useMoto
-          ? createMotorcycleModel({
-              color: 0x0ea5e9,
-              isSoftwareGl: this.isSoftwareGl,
-              turnSignal: cfg.frontCarTurn || null,
-            })
-          : createCarModel({
-              color: carColors[2],
-              isTaxi: true,
-              isSoftwareGl: this.isSoftwareGl,
-              turnSignal: cfg.frontCarTurn || null,
-            });
+      if (hasFront) {
+        const w = waves.get('front') ?? 0;
+        const fCar = createSpecVehicle(
+          frontType,
+          cfg.frontColor,
+          frontTurn === 'straight' ? null : frontTurn,
+          nextColor(),
+        );
         fCar.rotation.y = Math.PI;
         fCar.position.set(-LANE_RIGHT_X, 0, scenarioLocalZ - halfBox - 2.5);
         segGroup.add(fCar);
-        const frontPriority = exitTurn === 'left' && cfg.frontCarTurn !== 'left';
+        const beforePlayer = w < playerWave;
+        const localPath = buildIntersectionActorPath(
+          'front',
+          frontTurn,
+          scenarioLocalZ,
+          halfBox,
+          exitTurn,
+          beforePlayer,
+        );
         this.trafficActors.push({
           mesh: fCar,
           questionIdx: idx,
           dir: new THREE.Vector3(0, 0, 1),
-          speed: 11.0,
+          speed: frontType === 'police' || frontType === 'ambulance' ? 13.5 : 12.0,
           active: false,
-          hasPriority: frontPriority,
-          waitForPlayerToClear: !frontPriority,
+          hasPriority: beforePlayer,
+          actorWave: w,
+          waitForPlayerToClear: w > playerWave,
+          localPath,
+          pathIdx: 0,
+          clearedJunction: false,
           junctionType: 'frontCar',
           scenarioLocalZ,
           halfBox,
-          turnAfter: cfg.frontCarTurn || null,
-          turnZ: scenarioLocalZ - 2.0,
-          pullOverWing: frontPriority && exitTurn === 'left' && cfg.frontCarTurn === 'right' ? 'negX' : null,
-          pullOverStartZ: scenarioLocalZ - 2.0,
-          pullOverShoulderZ: scenarioLocalZ - shoulderOffset,
-          pullOverStartX: -halfBox - 1.0,
-          pullOverParkX: -halfBox - 15.5,
         });
-        if (frontPriority) hasPriorityTraffic = true;
+        if (beforePlayer) hasPriorityTraffic = true;
       }
 
       pushWp(LANE_RIGHT_X, -20, { turnSignal: turnSignalBefore });
@@ -1376,9 +1791,10 @@ export class DrivingWorld {
         isTJunction,
         exitTurn,
         halfBox,
+        playerWave,
         hasRailway: !!(cfg.tram || cfg.railway),
         hasTram: !!cfg.tram,
-        yieldWait: hasPriorityTraffic ? 0.5 : 0,
+        yieldWait: hasPriorityTraffic ? 0.45 : 0,
         timeOfDay: cfg.timeOfDay || 'day',
         weather: cfg.weather || 'clear',
       };
@@ -1426,27 +1842,50 @@ export class DrivingWorld {
         nextCursorLocal = { lx: 0, lz: rbZ - armLen - exitLen };
       }
 
-      if (cfg.circulatingCar) {
-        const cCar = createCarModel({
-          color: 0xef4444,
+      const rbColors = pickDistinctColors(4);
+      const makeRbVehicle = (type, namedColor, fallbackHex, turnSignal) => {
+        const isMoto = type === 'motorcycle';
+        const isTaxi = type === 'taxi';
+        const col = isTaxi ? 0xf59e0b : resolveNamedColor(namedColor, fallbackHex);
+        if (isMoto) {
+          return createMotorcycleModel({
+            color: col,
+            isSoftwareGl: this.isSoftwareGl,
+            turnSignal,
+          });
+        }
+        return createCarModel({
+          color: col,
+          isTaxi,
           isSoftwareGl: this.isSoftwareGl,
-          turnSignal: 'left',
+          turnSignal,
         });
-        const startAngle = 2.95;
-        const waitAngle = 2.22;
-        // دقیقاً در مرکز لاین داخلی میدان (بین ۵.۷۵ تا ۱۰.۰۵ متر)
-        const orbitRadius = 7.85;
-        cCar.position.set(
+      };
+
+      let orbitOrderCounter = 0;
+      const addOrbitVehicle = ({
+        colorName,
+        fallbackColor,
+        vehicleType = 'car',
+        startAngle,
+        waitAngle,
+        orbitRadius,
+        exitArm = 'north',
+        exitParkOffset = 14.5,
+        isSecondary = false,
+      }) => {
+        const veh = makeRbVehicle(vehicleType, colorName, fallbackColor, 'left');
+        veh.position.set(
           Math.cos(startAngle) * orbitRadius,
           0,
           rbZ + Math.sin(startAngle) * orbitRadius,
         );
-        cCar.rotation.y = -startAngle;
-        cCar.userData?.setSteerAngle?.(0.28);
-        segGroup.add(cCar);
+        veh.rotation.y = -startAngle;
+        veh.userData?.setSteerAngle?.(0.28);
+        segGroup.add(veh);
         this.animatedProps.push({
           type: 'orbit',
-          mesh: cCar,
+          mesh: veh,
           cx: 0,
           cz: rbZ,
           rbZ,
@@ -1456,10 +1895,80 @@ export class DrivingWorld {
           waitAngle,
           angSpeed: 0,
           questionIdx: idx,
+          orbitOrder: orbitOrderCounter++,
           active: false,
           exiting: false,
           exitT: 0,
           exited: false,
+          exitArm,
+          exitParkOffset,
+          isSecondary,
+        });
+      };
+
+      const hasCirc = !!cfg.circulatingCar;
+      if (hasCirc) {
+        addOrbitVehicle({
+          colorName: cfg.circulatingColor,
+          fallbackColor: rbColors[0],
+          vehicleType: cfg.circulatingType || 'car',
+          startAngle: 2.95,
+          waitAngle: 2.22,
+          orbitRadius: cfg.circulatingLane === 'outer' ? 12.25 : 7.85,
+          exitArm: cfg.circulatingExitArm || 'north',
+          exitParkOffset: 14.5,
+          isSecondary: false,
+        });
+      }
+
+      if (cfg.secondCirculatingCar) {
+        const secArm =
+          cfg.secondCirculatingExitArm ||
+          (exitTurn !== 'left' ? 'west' : exitTurn !== 'right' ? 'east' : 'north');
+        addOrbitVehicle({
+          colorName: cfg.secondCirculatingColor,
+          fallbackColor: rbColors[1],
+          vehicleType: cfg.secondCirculatingType || 'car',
+          startAngle: secArm === 'west' ? -0.15 : secArm === 'east' ? 4.35 : 4.45,
+          waitAngle: secArm === 'west' ? -0.78 : secArm === 'east' ? 3.68 : 3.78,
+          orbitRadius: secArm === 'north' ? 7.85 : 12.25,
+          exitArm: secArm,
+          exitParkOffset: secArm === 'north' ? 21.5 : 14.5,
+          isSecondary: true,
+        });
+      }
+
+      if (cfg.waitingArmCar) {
+        const wArm = cfg.waitingArm || 'west';
+        const wTurn = cfg.waitingArmTurn || 'straight';
+        const wVeh = makeRbVehicle(
+          cfg.waitingArmType || 'car',
+          cfg.waitingArmColor,
+          rbColors[2],
+          wTurn === 'right' ? 'right' : 'left',
+        );
+        if (wArm === 'west') {
+          wVeh.rotation.y = -Math.PI / 2;
+          wVeh.position.set(-armLen - 2.0, 0, rbZ + LANE_RIGHT_X);
+        } else if (wArm === 'north') {
+          wVeh.rotation.y = Math.PI;
+          wVeh.position.set(-LANE_RIGHT_X, 0, rbZ - armLen - 2.0);
+        } else {
+          wVeh.rotation.y = Math.PI / 2;
+          wVeh.position.set(armLen + 2.0, 0, rbZ - LANE_RIGHT_X);
+        }
+        wVeh.userData?.setBraking?.(true);
+        segGroup.add(wVeh);
+        const curvePts = buildRoundaboutEntryPath(wArm, wTurn, rbZ, plazaR, armLen);
+        this.animatedProps.push({
+          type: 'roundaboutEntry',
+          mesh: wVeh,
+          questionIdx: idx,
+          rbZ,
+          points: curvePts,
+          ptIdx: 0,
+          active: false,
+          finished: false,
         });
       }
 
@@ -1625,6 +2134,42 @@ export class DrivingWorld {
           hasPriority: false,
           waitForPlayerToClear: true,
         });
+      }
+
+      // تنوع ترافیک در تقاطع چراغ‌دار (خودروهای هم‌مسیر یا لاین مقابل با رنگ‌های متنوع)
+      if (!cfg.oneWay) {
+        const tlColors = pickDistinctColors(2);
+        const isRedLike = cfg.lightState === 'red' || cfg.lightState === 'flashing_red';
+        const oppCar = createCarModel({
+          color: tlColors[0],
+          isTaxi: tlColors[0] === 0xf59e0b && Math.random() < 0.5,
+          isSoftwareGl: this.isSoftwareGl,
+          headlights: cfg.timeOfDay === 'night' ? 'low' : 'off',
+        });
+        oppCar.rotation.y = Math.PI;
+        oppCar.position.set(-LANE_RIGHT_X, 0, scenarioLocalZ - (isRedLike ? 4.5 : 18.0));
+        if (isRedLike) oppCar.userData?.setBraking?.(true);
+        segGroup.add(oppCar);
+        this.trafficActors.push({
+          mesh: oppCar,
+          questionIdx: idx,
+          dir: new THREE.Vector3(0, 0, 1),
+          speed: 11.5,
+          active: false,
+          hasPriority: false,
+          isOncoming: true,
+          waitForPlayerToClear: isRedLike,
+        });
+
+        if (Math.random() < 0.65) {
+          const parkedTl = createCarModel({
+            color: tlColors[1],
+            isSoftwareGl: this.isSoftwareGl,
+          });
+          parkedTl.position.set(ROAD_WIDTH / 2 - 1.15, 0, scenarioLocalZ - 16.0);
+          segGroup.add(parkedTl);
+          this.obstacleVehicles.push({ mesh: parkedTl, radius: 1.4 });
+        }
       }
 
       if (cfg.pedestrians) {
@@ -2402,63 +2947,121 @@ export class DrivingWorld {
       rc.userData?.updateCrossing?.(elapsed);
     }
 
+    const prevIdx = this.currentIdx - 1;
+    const prevMeta = prevIdx >= 0 ? this.questionMeta[prevIdx] : null;
+    const playerClearedJunction = this._hasClearedJunction(prevMeta);
+
     for (const prop of this.animatedProps) {
       if (prop.type === 'orbit' && !prop.exited) {
+        const shoulderOff = ROAD_WIDTH / 2 - 0.98;
+        const exitTriggerAngle =
+          prop.exitArm === 'west'
+            ? -2.74
+            : prop.exitArm === 'east'
+              ? 0.38
+              : prop.exitArm === 'south'
+                ? 1.92
+                : -1.16;
         if (prop.active && this.mode === 'driving') {
-          prop.angSpeed = THREE.MathUtils.damp(prop.angSpeed || 0, 1.05, 5.0, dt);
-          if (!prop.exiting) {
-            prop.angle -= dt * prop.angSpeed;
-            prop.mesh.position.x = prop.cx + Math.cos(prop.angle) * prop.radius;
-            prop.mesh.position.z = prop.cz + Math.sin(prop.angle) * prop.radius;
-            prop.mesh.rotation.y = -prop.angle;
-            prop.mesh.userData?.setSteerAngle?.(0.28);
-            prop.mesh.userData?.spinWheels?.(dt * prop.radius * prop.angSpeed);
-
-            if (prop.angle <= 0.15) {
-              prop.mesh.userData?.setTurnSignal?.('right');
+          let waitEarlierOrbit = false;
+          if ((prop.orbitOrder ?? 0) > 0) {
+            for (const other of this.animatedProps) {
+              if (
+                other !== prop &&
+                other.type === 'orbit' &&
+                other.questionIdx === prop.questionIdx &&
+                (other.orbitOrder ?? 0) < prop.orbitOrder &&
+                !other.exited
+              ) {
+                waitEarlierOrbit = true;
+                break;
+              }
             }
-            if (prop.angle <= -0.18) {
-              prop.exiting = true;
-              prop.exitStartX = prop.mesh.position.x;
-              prop.exitStartZ = prop.mesh.position.z;
-              prop.exitStartYaw = prop.mesh.rotation.y;
-              // پس از خروج از میدان، با راهنمای راست به حاشیه سمت راست جاده برود تا خودروی بازیکن به‌طور طبیعی عبور کند
-              prop.exitEndX = ROAD_WIDTH / 2 - 0.98;
-              prop.exitEndZ = prop.rbZ - prop.plazaR - 14.5;
-              prop.exitT = 0;
-              prop.mesh.userData?.setTurnSignal?.('right');
-            }
+          }
+          if (waitEarlierOrbit) {
+            prop.angSpeed = 0;
+            prop.mesh.userData?.setBraking?.(true);
+            prop.mesh.userData?.setSteerAngle?.(0);
           } else {
-            prop.exitT = Math.min(1, prop.exitT + dt * 0.52);
-            const easeX = 0.5 - 0.5 * Math.cos(Math.PI * prop.exitT);
-            const prevX = prop.mesh.position.x;
-            const prevZ = prop.mesh.position.z;
-            prop.mesh.position.x = THREE.MathUtils.lerp(prop.exitStartX, prop.exitEndX, easeX);
-            prop.mesh.position.z = THREE.MathUtils.lerp(prop.exitStartZ, prop.exitEndZ, prop.exitT);
-            const dx = prop.mesh.position.x - prevX;
-            const dz = prop.mesh.position.z - prevZ;
-            const stepD = Math.hypot(dx, dz);
-            if (stepD > 0.001) {
-              const targetYaw = Math.atan2(-dx, -dz);
-              prop.mesh.rotation.y += normalizeAngleDiff(targetYaw, prop.mesh.rotation.y) * Math.min(1, 7 * dt);
-              prop.mesh.userData?.spinWheels?.(stepD);
-            }
-            prop.mesh.userData?.setSteerAngle?.(prop.exitT < 0.85 ? -0.24 : 0);
-            prop.mesh.userData?.setBraking?.(prop.exitT > 0.78);
-            if (prop.exitT >= 0.94) {
-              prop.mesh.userData?.setTurnSignal?.(null);
-            }
-            if (prop.exitT >= 1) {
-              prop.exited = true;
-              prop.active = false;
-              prop.mesh.rotation.y = 0;
-              prop.mesh.userData?.setTurnSignal?.(null);
-              prop.mesh.userData?.setBraking?.(true);
-              prop.mesh.userData?.setSteerAngle?.(0);
+            prop.mesh.userData?.setBraking?.(false);
+            prop.angSpeed = THREE.MathUtils.damp(prop.angSpeed || 0, 1.32, 5.5, dt);
+            if (!prop.exiting) {
+              prop.angle -= dt * prop.angSpeed;
+              prop.mesh.position.x = prop.cx + Math.cos(prop.angle) * prop.radius;
+              prop.mesh.position.z = prop.cz + Math.sin(prop.angle) * prop.radius;
+              prop.mesh.rotation.y = -prop.angle;
+              prop.mesh.userData?.setSteerAngle?.(0.28);
+              prop.mesh.userData?.spinWheels?.(dt * prop.radius * prop.angSpeed);
+
+              if (prop.angle <= exitTriggerAngle + 0.38) {
+                prop.mesh.userData?.setTurnSignal?.('right');
+              }
+              if (prop.angle <= exitTriggerAngle) {
+                prop.exiting = true;
+                prop.exitStartX = prop.mesh.position.x;
+                prop.exitStartZ = prop.mesh.position.z;
+                const parkOff = prop.exitParkOffset || 14.5;
+                if (prop.exitArm === 'west') {
+                  prop.exitCtrlX = -prop.plazaR - 1.5;
+                  prop.exitCtrlZ = prop.rbZ - LANE_RIGHT_X;
+                  prop.exitEndX = -prop.plazaR - parkOff;
+                  prop.exitEndZ = prop.rbZ - shoulderOff;
+                  prop.finalYaw = Math.PI / 2;
+                } else if (prop.exitArm === 'east') {
+                  prop.exitCtrlX = prop.plazaR + 1.5;
+                  prop.exitCtrlZ = prop.rbZ + LANE_RIGHT_X;
+                  prop.exitEndX = prop.plazaR + parkOff;
+                  prop.exitEndZ = prop.rbZ + shoulderOff;
+                  prop.finalYaw = -Math.PI / 2;
+                } else if (prop.exitArm === 'south') {
+                  prop.exitCtrlX = -LANE_RIGHT_X;
+                  prop.exitCtrlZ = prop.rbZ + prop.plazaR + 1.5;
+                  prop.exitEndX = -shoulderOff;
+                  prop.exitEndZ = prop.rbZ + prop.plazaR + parkOff;
+                  prop.finalYaw = Math.PI;
+                } else {
+                  prop.exitCtrlX = LANE_RIGHT_X;
+                  prop.exitCtrlZ = prop.rbZ - prop.plazaR - 1.5;
+                  prop.exitEndX = shoulderOff;
+                  prop.exitEndZ = prop.rbZ - prop.plazaR - parkOff;
+                  prop.finalYaw = 0;
+                }
+                prop.exitT = 0;
+                prop.mesh.userData?.setTurnSignal?.('right');
+              }
+            } else {
+              prop.exitT = Math.min(1, prop.exitT + dt * 0.76);
+              const t = prop.exitT;
+              const omt = 1 - t;
+              const prevX = prop.mesh.position.x;
+              const prevZ = prop.mesh.position.z;
+              prop.mesh.position.x = omt * omt * prop.exitStartX + 2 * omt * t * prop.exitCtrlX + t * t * prop.exitEndX;
+              prop.mesh.position.z = omt * omt * prop.exitStartZ + 2 * omt * t * prop.exitCtrlZ + t * t * prop.exitEndZ;
+              const dx = prop.mesh.position.x - prevX;
+              const dz = prop.mesh.position.z - prevZ;
+              const stepD = Math.hypot(dx, dz);
+              if (stepD > 0.001) {
+                const targetYaw = Math.atan2(-dx, -dz);
+                prop.mesh.rotation.y += normalizeAngleDiff(targetYaw, prop.mesh.rotation.y) * Math.min(1, 8 * dt);
+                prop.mesh.userData?.spinWheels?.(stepD);
+              }
+              prop.mesh.userData?.setSteerAngle?.(prop.exitT < 0.85 ? -0.24 : 0);
+              prop.mesh.userData?.setBraking?.(prop.exitT > 0.78);
+              if (prop.exitT >= 0.94) {
+                prop.mesh.userData?.setTurnSignal?.(null);
+              }
+              if (prop.exitT >= 1) {
+                prop.exited = true;
+                prop.active = false;
+                prop.mesh.rotation.y = prop.finalYaw ?? 0;
+                prop.mesh.userData?.setTurnSignal?.(null);
+                prop.mesh.userData?.setBraking?.(true);
+                prop.mesh.userData?.setSteerAngle?.(0);
+              }
             }
           }
         } else if (prop.questionIdx === this.currentIdx && !prop.active) {
-          // هنگام نزدیک شدن و طرح سوال، خودرو در بخش چپ میدان قرار می‌گیرد تا آماده عبور باشد
+          // هنگام نزدیک شدن و طرح سوال، خودرو داخل حلقه میدان در حال حرکت است تا آماده عبور باشد
           if (prop.angle > prop.waitAngle) {
             const stepA = Math.min(prop.angle - prop.waitAngle, dt * (this.mode === 'driving' ? 0.55 : 0.85));
             prop.angle -= stepA;
@@ -2470,6 +3073,78 @@ export class DrivingWorld {
           }
         }
         prop.mesh.userData?.updateLights?.(elapsed);
+      } else if (prop.type === 'roundaboutEntry' && !prop.finished) {
+        if (prop.active && this.mode === 'driving') {
+          let waiting = false;
+          for (const other of this.animatedProps) {
+            if (
+              other.type === 'orbit' &&
+              other.questionIdx === prop.questionIdx &&
+              !other.exited
+            ) {
+              waiting = true;
+              break;
+            }
+          }
+          if (!waiting && !prop.released) {
+            if (prop.questionIdx < prevIdx || (prop.questionIdx === prevIdx && playerClearedJunction)) {
+              prop.released = true;
+            } else {
+              waiting = true;
+            }
+          }
+          if (waiting) {
+            prop.mesh.userData?.setBraking?.(true);
+            prop.mesh.userData?.setSteerAngle?.(0);
+          } else {
+            prop.mesh.userData?.setBraking?.(false);
+            const pts = prop.points || [];
+            let rem = 11.8 * dt;
+            let movedDist = 0;
+            let steerVal = 0;
+            while (rem > 0.001 && prop.ptIdx < pts.length) {
+              const pt = pts[prop.ptIdx];
+              const dx = pt.x - prop.mesh.position.x;
+              const dz = pt.z - prop.mesh.position.z;
+              const dist = Math.hypot(dx, dz);
+              if (dist > 0.01) {
+                const targetYaw = Math.atan2(-dx, -dz);
+                const yDiff = normalizeAngleDiff(targetYaw, prop.mesh.rotation.y);
+                prop.mesh.rotation.y += yDiff * Math.min(1, 9.5 * dt);
+                steerVal = THREE.MathUtils.clamp(yDiff * 1.9, -0.44, 0.44);
+              }
+              prop.mesh.userData?.setTurnSignal?.(pt.turnSignal || null);
+              if (dist <= rem) {
+                prop.mesh.position.x = pt.x;
+                prop.mesh.position.z = pt.z;
+                movedDist += dist;
+                rem -= dist;
+                prop.ptIdx += 1;
+                if (pt.park || prop.ptIdx >= pts.length) {
+                  prop.finished = true;
+                  prop.active = false;
+                  prop.mesh.userData?.setTurnSignal?.(null);
+                  prop.mesh.userData?.setBraking?.(true);
+                  prop.mesh.userData?.setSteerAngle?.(0);
+                  break;
+                }
+              } else {
+                prop.mesh.position.x += (dx / dist) * rem;
+                prop.mesh.position.z += (dz / dist) * rem;
+                movedDist += rem;
+                rem = 0;
+                if (pt.park && dist < 4.5) {
+                  prop.mesh.userData?.setBraking?.(true);
+                }
+              }
+            }
+            if (!prop.finished) {
+              prop.mesh.userData?.spinWheels?.(movedDist);
+              prop.mesh.userData?.setSteerAngle?.(steerVal);
+            }
+          }
+        }
+        prop.mesh.userData?.updateLights?.(elapsed);
       }
     }
 
@@ -2477,32 +3152,44 @@ export class DrivingWorld {
     const curSlope = this._sampleSlopeAt(this.playerCar.position.x, this.playerCar.position.z);
     this.playerCar.userData?.setPitch?.(this.brakePitch + curSlope.pitch);
 
-    // حرکت و انیمیشن عابران پیاده روی خط‌کشی عابر
+    // حرکت و انیمیشن عابران پیاده روی خط‌کشی عابر (افقی و عمودی)
     for (const ped of this.pedestrianActors) {
       if (ped.cleared) {
         ped.mesh.userData?.updateWalk?.(elapsed, false);
         continue;
       }
+      const dxDir = ped.dirX || 0;
+      const dzDir = ped.dirZ || 0;
       if (ped.active && this.mode === 'driving') {
-        ped.mesh.position.x += ped.dirX * dt * 3.3;
+        ped.mesh.position.x += dxDir * dt * 3.3;
+        ped.mesh.position.z += dzDir * dt * 3.3;
         ped.mesh.userData?.updateWalk?.(elapsed, true);
-        if (
-          (ped.dirX < 0 && ped.mesh.position.x <= ped.targetX) ||
-          (ped.dirX > 0 && ped.mesh.position.x >= ped.targetX)
-        ) {
-          ped.mesh.position.x = ped.targetX;
+        const doneX = !dxDir || (dxDir < 0 ? ped.mesh.position.x <= ped.targetX : ped.mesh.position.x >= ped.targetX);
+        const doneZ = !dzDir || (dzDir < 0 ? ped.mesh.position.z <= ped.targetZ : ped.mesh.position.z >= ped.targetZ);
+        if (doneX && doneZ) {
+          if (dxDir) ped.mesh.position.x = ped.targetX;
+          if (dzDir) ped.mesh.position.z = ped.targetZ;
           ped.cleared = true;
           ped.mesh.userData?.updateWalk?.(elapsed, false);
         }
       } else if (ped.questionIdx === this.currentIdx) {
         // هنگام نزدیک‌شدن یا خواندن سؤال، عابران به‌آرامی روی خط‌کشی حرکت کنند تا ثابت نباشند
-        const nextX = ped.mesh.position.x + ped.dirX * dt * 0.45;
-        if ((ped.dirX < 0 && nextX > -3.0) || (ped.dirX > 0 && nextX < 3.0)) {
-          ped.mesh.position.x = nextX;
-          ped.mesh.userData?.updateWalk?.(elapsed, true);
-        } else {
-          ped.mesh.userData?.updateWalk?.(elapsed, false);
+        let walking = false;
+        if (dxDir) {
+          const nextX = ped.mesh.position.x + dxDir * dt * 0.45;
+          if ((dxDir < 0 && nextX > -3.0) || (dxDir > 0 && nextX < 3.0)) {
+            ped.mesh.position.x = nextX;
+            walking = true;
+          }
         }
+        if (dzDir) {
+          const nextZ = ped.mesh.position.z + dzDir * dt * 0.45;
+          if (nextZ > ped.targetZ + 3.2) {
+            ped.mesh.position.z = nextZ;
+            walking = true;
+          }
+        }
+        ped.mesh.userData?.updateWalk?.(elapsed, walking);
       }
     }
 
@@ -2513,9 +3200,6 @@ export class DrivingWorld {
     const playerRightX = Math.cos(this.carYaw);
     const playerRightZ = -Math.sin(this.carYaw);
 
-    const prevIdx = this.currentIdx - 1;
-    const prevMeta = prevIdx >= 0 ? this.questionMeta[prevIdx] : null;
-    const playerClearedJunction = this._hasClearedJunction(prevMeta);
     const curWp = this.waypoints[this.wpIndex];
 
     for (let i = this.trafficActors.length - 1; i >= 0; i--) {
@@ -2538,27 +3222,89 @@ export class DrivingWorld {
       if (actor.active && !actor.parked && this.mode === 'driving') {
         let actorSteer = 0;
 
-        // خودرویی که حق تقدم ندارد باید پشت خط ایست منتظر عبور کامل خودروی ما بماند
-        if (actor.waitForPlayerToClear && !actor.releasedAfterPlayer) {
-          if (actor.questionIdx < prevIdx || (actor.questionIdx === prevIdx && playerClearedJunction)) {
-            actor.releasedAfterPlayer = true;
-            actor.mesh.userData?.setBraking?.(false);
-          } else {
-            actor.mesh.userData?.setBraking?.(true);
-            actor.mesh.userData?.setSteerAngle?.(0);
-            actor.mesh.userData?.updateLights?.(elapsed);
-            continue;
+        // رعایت نوبت موجی چندخودرویی در تقاطع (خودروی موج بعدی منتظر خروج کامل خودروهای موج قبلی می‌ماند)
+        let waitingForTurn = false;
+        if ((actor.actorWave ?? 0) > 0 && !actor.isTrain) {
+          for (const other of this.trafficActors) {
+            if (
+              other !== actor &&
+              !other.removed &&
+              other.questionIdx === actor.questionIdx &&
+              (other.actorWave ?? 0) < actor.actorWave &&
+              !other.clearedJunction
+            ) {
+              waitingForTurn = true;
+              break;
+            }
           }
         }
+        if (!waitingForTurn && actor.waitForPlayerToClear && !actor.releasedAfterPlayer) {
+          if (actor.questionIdx < prevIdx || (actor.questionIdx === prevIdx && playerClearedJunction)) {
+            actor.releasedAfterPlayer = true;
+          } else {
+            waitingForTurn = true;
+          }
+        }
+        if (waitingForTurn) {
+          actor.mesh.userData?.setBraking?.(true);
+          actor.mesh.userData?.setSteerAngle?.(0);
+          actor.mesh.userData?.updateLights?.(elapsed);
+          continue;
+        }
+        actor.mesh.userData?.setBraking?.(false);
 
-        if (actor.turnAfter === 'left' && actor.mesh.position.z >= actor.turnZ) {
-          actor.dir.lerp(_tmpVec.set(1, 0, 0), 1 - Math.exp(-4.5 * dt)).normalize();
-          actor.mesh.rotation.y = Math.atan2(-actor.dir.x, -actor.dir.z);
-          if (actor.dir.x < 0.96) actorSteer = 0.34;
-        } else if (actor.turnAfter === 'right' && actor.mesh.position.z >= actor.turnZ) {
-          actor.dir.lerp(_tmpVec.set(-1, 0, 0), 1 - Math.exp(-4.5 * dt)).normalize();
-          actor.mesh.rotation.y = Math.atan2(-actor.dir.x, -actor.dir.z);
-          if (actor.dir.x > -0.96) actorSteer = -0.34;
+        if (actor.localPath) {
+          let rem = (actor.speed ?? 10.8) * dt;
+          let moved = 0;
+          while (rem > 0.001 && actor.pathIdx < actor.localPath.length) {
+            const pt = actor.localPath[actor.pathIdx];
+            const dx = pt.x - actor.mesh.position.x;
+            const dz = pt.z - actor.mesh.position.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.01) {
+              const targetYaw = Math.atan2(-dx, -dz);
+              const yDiff = normalizeAngleDiff(targetYaw, actor.mesh.rotation.y);
+              actor.mesh.rotation.y += yDiff * Math.min(1, 9.5 * dt);
+              actorSteer = THREE.MathUtils.clamp(yDiff * 1.9, -0.44, 0.44);
+            }
+            actor.mesh.userData?.setTurnSignal?.(pt.turnSignal || null);
+            if (dist <= rem) {
+              actor.mesh.position.x = pt.x;
+              actor.mesh.position.z = pt.z;
+              moved += dist;
+              rem -= dist;
+              actor.pathIdx += 1;
+              if (pt.park || actor.pathIdx >= actor.localPath.length) {
+                actor.parked = true;
+                actor.active = false;
+                actor.clearedJunction = true;
+                actorSteer = 0;
+                actor.mesh.userData?.setTurnSignal?.(null);
+                actor.mesh.userData?.setBraking?.(true);
+                actor.mesh.userData?.setSteerAngle?.(0);
+                break;
+              }
+            } else {
+              actor.mesh.position.x += (dx / dist) * rem;
+              actor.mesh.position.z += (dz / dist) * rem;
+              moved += rem;
+              rem = 0;
+              if (pt.park && dist < 4.5) {
+                actor.mesh.userData?.setBraking?.(true);
+              }
+            }
+          }
+          if (
+            !actor.clearedJunction &&
+            Math.max(Math.abs(actor.mesh.position.x), Math.abs(actor.mesh.position.z - actor.scenarioLocalZ)) >
+              (actor.halfBox || 10) + 3.6
+          ) {
+            actor.clearedJunction = true;
+          }
+          actor.mesh.userData?.spinWheels?.(moved);
+          actor.mesh.userData?.setSteerAngle?.(actorSteer);
+          actor.mesh.userData?.updateLights?.(elapsed);
+          continue;
         }
 
         // خودروی سبقت‌گیرنده از کنار بازیکن عبور کرده و پس از جلو افتادن به لاین راست می‌آید
@@ -2582,7 +3328,7 @@ export class DrivingWorld {
           spd = actor.mesh.position.z > actor.gateLocalZ - 5.0 ? (actor.speed ?? 11.5) : actor.slowSpeedAfterGate;
         }
 
-        // اگر پس از عبور از تقاطع یا میدان هر خودروی هم‌جهتی دقیقاً در مسیر جلوی ما قرار بگیرد، راهنمای راست زده و کنار بکشد
+        // اگر پس از عبور از تقاطع یا چراغ هر خودروی هم‌جهتی دقیقاً در مسیر جلوی ما قرار بگیرد، راهنمای راست زده و کنار بکشد
         const actorPose = this._extractWorldPose(actor.mesh);
         const aFwdX = -Math.sin(actorPose.yaw);
         const aFwdZ = -Math.cos(actorPose.yaw);
@@ -2595,7 +3341,6 @@ export class DrivingWorld {
           !actor.isTrain &&
           !actor.isOvertaker &&
           !actor.keepAhead &&
-          !actor.pullOverWing &&
           !isCurrentHighwayTarget &&
           !actor.yieldPullAside &&
           sameHeading &&
@@ -2628,50 +3373,14 @@ export class DrivingWorld {
           }
         }
 
-        // اگر خودروی دارای حق تقدم پس از عبور در خروجی هم‌مسیر ما قرار گرفت، با راهنمای راست به کنار برود و پارک کند
-        if (actor.pullOverWing === 'negX' && actor.mesh.position.x <= actor.pullOverStartX) {
-          actor.pullingOver = true;
-          actor.mesh.userData?.setTurnSignal?.('right');
-          const span = Math.abs(actor.pullOverParkX - actor.pullOverStartX);
-          const t = THREE.MathUtils.clamp((actor.pullOverStartX - actor.mesh.position.x) / span, 0, 1);
-          const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
-          actor.mesh.position.z = THREE.MathUtils.lerp(actor.pullOverStartZ, actor.pullOverShoulderZ, ease);
-          actor.mesh.rotation.y = Math.PI / 2 - Math.sin(Math.PI * t) * 0.28;
-          actorSteer = -Math.sin(Math.PI * t) * 0.30;
-          spd = THREE.MathUtils.lerp(actor.speed || 11.0, 4.0, t * t);
-          if (t >= 1) {
-            actor.parked = true;
-            actor.active = false;
-            actorSteer = 0;
-            actor.mesh.rotation.y = Math.PI / 2;
-            actor.mesh.userData?.setTurnSignal?.(null);
-            actor.mesh.userData?.setBraking?.(true);
-          }
-        } else if (actor.pullOverWing === 'posX' && actor.mesh.position.x >= actor.pullOverStartX) {
-          actor.pullingOver = true;
-          actor.mesh.userData?.setTurnSignal?.('right');
-          const span = Math.abs(actor.pullOverParkX - actor.pullOverStartX);
-          const t = THREE.MathUtils.clamp((actor.mesh.position.x - actor.pullOverStartX) / span, 0, 1);
-          const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
-          actor.mesh.position.z = THREE.MathUtils.lerp(actor.pullOverStartZ, actor.pullOverShoulderZ, ease);
-          actor.mesh.rotation.y = -Math.PI / 2 - Math.sin(Math.PI * t) * 0.28;
-          actorSteer = -Math.sin(Math.PI * t) * 0.30;
-          spd = THREE.MathUtils.lerp(actor.speed || 11.0, 4.0, t * t);
-          if (t >= 1) {
-            actor.parked = true;
-            actor.active = false;
-            actorSteer = 0;
-            actor.mesh.rotation.y = -Math.PI / 2;
-            actor.mesh.userData?.setTurnSignal?.(null);
-            actor.mesh.userData?.setBraking?.(true);
-          }
-        }
-
         // اگر خودرو پشت سر بازیکن است و نزدیک می‌شود، متوقف شود تا هرگز از روی خودروی بازیکن رد نشود
-        const isBehindClose = !actor.pullingOver && !actor.isOvertaker && alongForward < -1.5 && distSq < 85;
+        const isBehindClose = !actor.isOvertaker && alongForward < -1.5 && distSq < 85;
         if (!isBehindClose && !actor.parked) {
           actor.mesh.position.addScaledVector(actor.dir, dt * spd);
           actor.mesh.userData?.spinWheels?.(dt * spd);
+          if (actor.isTrain && actor.mesh.position.x < -(actor.halfBox || 10) - 4.0) {
+            actor.clearedJunction = true;
+          }
         }
 
         if (actor.slopeProfile) {
@@ -2721,34 +3430,21 @@ export class DrivingWorld {
       }
       if (!blockingWait) {
         for (const prop of this.animatedProps) {
-          if (prop.type === 'orbit' && prop.questionIdx === prevIdx && prop.active && !prop.exited) {
-            if (!prop.exiting && prop.angle > 0.15) {
-              blockingWait = true;
-              break;
-            }
+          if (prop.type === 'orbit' && prop.questionIdx === prevIdx && !prop.exited) {
+            blockingWait = true;
+            break;
           }
         }
       }
       if (!blockingWait) {
+        const pWave = prevMeta?.playerWave ?? 0;
         for (const actor of this.trafficActors) {
           if (actor.questionIdx !== prevIdx || !actor.active || actor.parked || actor.removed) continue;
-          // فقط زمانی صبر کنیم که حق تقدم با خودروی دیگر باشد
-          if (!actor.hasPriority) continue;
-          if (actor.pullOverWing) {
-            if (Math.abs(actor.mesh.position.z - actor.scenarioLocalZ) < 4.35) {
-              blockingWait = true;
-              break;
-            }
-          } else if (actor.isTrain && actor.mesh.position.x > -14.0) {
+          if (actor.isTrain && !actor.clearedJunction && actor.mesh.position.x > -14.0) {
             blockingWait = true;
             break;
-          } else if (actor.junctionType === 'rightCar' && actor.mesh.position.x > -4.5) {
-            blockingWait = true;
-            break;
-          } else if (actor.junctionType === 'leftCar' && actor.mesh.position.x < 4.5) {
-            blockingWait = true;
-            break;
-          } else if (actor.junctionType === 'frontCar' && actor.mesh.position.z < actor.scenarioLocalZ + 5.5) {
+          }
+          if ((actor.actorWave ?? 0) < pWave && !actor.clearedJunction) {
             blockingWait = true;
             break;
           }
@@ -3189,12 +3885,12 @@ export class DrivingWorld {
     if (!meta) return true;
     const pl = worldToLocal(meta.sx, meta.sz, meta.h, this.carPos.x, this.carPos.z);
     if (meta.scenarioType === 'intersection') {
-      if (meta.exitTurn === 'right') return pl.lx > meta.halfBox + 3.0;
-      if (meta.exitTurn === 'left') return pl.lx < -meta.halfBox - 3.0;
-      return pl.lz < meta.scenarioLocalZ - meta.halfBox - 3.0;
+      if (meta.exitTurn === 'right') return pl.lx > meta.halfBox + 3.6;
+      if (meta.exitTurn === 'left') return pl.lx < -meta.halfBox - 3.6;
+      return pl.lz < meta.scenarioLocalZ - meta.halfBox - 3.6;
     }
     if (meta.scenarioType === 'roundabout') {
-      return Math.hypot(pl.lx, pl.lz - meta.scenarioLocalZ) > 17.0;
+      return Math.hypot(pl.lx, pl.lz - meta.scenarioLocalZ) > 20.5;
     }
     return true;
   }
@@ -4102,7 +4798,7 @@ export class DrivingWorld {
     }
 
     for (const prop of this.animatedProps) {
-      if (prop.type === 'orbit' && prop.mesh && !drawnMeshes.has(prop.mesh)) {
+      if ((prop.type === 'orbit' || prop.type === 'roundaboutEntry') && prop.mesh && !drawnMeshes.has(prop.mesh)) {
         const pose = this._extractWorldPose(prop.mesh);
         const dSq = (pose.x - camX) ** 2 + (pose.z - camZ) ** 2;
         if (dSq > maxRangeSq) continue;
@@ -4214,7 +4910,12 @@ export class DrivingWorld {
     }
 
     for (const prop of this.animatedProps) {
-      if (prop.type === 'orbit' && prop.questionIdx === this.currentIdx && prop.mesh && !drawn.has(prop.mesh)) {
+      if (
+        (prop.type === 'orbit' || prop.type === 'roundaboutEntry') &&
+        prop.questionIdx === this.currentIdx &&
+        prop.mesh &&
+        !drawn.has(prop.mesh)
+      ) {
         const pose = this._extractWorldPose(prop.mesh);
         this._draw2dCar(ctx, pose.x, pose.z, pose.yaw, prop.mesh.userData, elapsed, camX, camZ, camYaw, scale, cx, cy);
       }

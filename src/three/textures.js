@@ -894,6 +894,460 @@ export function getSignTexture(signKey) {
       break;
     }
 
+    case 'no_trucks': {
+      drawRedCircleFrame(ctx);
+      ctx.fillStyle = DARK;
+      // Cargo box
+      ctx.fillRect(140, 198, 134, 88);
+      // Cab
+      ctx.beginPath();
+      ctx.moveTo(282, 214);
+      ctx.lineTo(342, 214);
+      ctx.lineTo(366, 248);
+      ctx.lineTo(366, 286);
+      ctx.lineTo(282, 286);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(298, 224, 38, 24);
+      // Wheels
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.arc(182, 298, 24, 0, Math.PI * 2);
+      ctx.arc(324, 298, 24, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'no_bicycles': {
+      drawRedCircleFrame(ctx);
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 16;
+      ctx.beginPath();
+      ctx.arc(180, 292, 42, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(332, 292, 42, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(180, 292);
+      ctx.lineTo(240, 292);
+      ctx.lineTo(298, 226);
+      ctx.lineTo(222, 226);
+      ctx.closePath();
+      ctx.moveTo(222, 226);
+      ctx.lineTo(212, 206);
+      ctx.moveTo(298, 226);
+      ctx.lineTo(332, 292);
+      ctx.moveTo(298, 226);
+      ctx.lineTo(288, 198);
+      ctx.lineTo(318, 198);
+      ctx.stroke();
+      break;
+    }
+
+    case 'no_pedestrians': {
+      drawRedCircleFrame(ctx);
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.arc(256, 166, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 24;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(256, 194);
+      ctx.lineTo(256, 276);
+      ctx.moveTo(256, 214);
+      ctx.lineTo(210, 258);
+      ctx.moveTo(256, 214);
+      ctx.lineTo(302, 254);
+      ctx.moveTo(256, 276);
+      ctx.lineTo(218, 354);
+      ctx.moveTo(256, 276);
+      ctx.lineTo(296, 354);
+      ctx.stroke();
+      drawSlash(ctx, RED);
+      break;
+    }
+
+    case 'max_height_4': {
+      drawRedCircleFrame(ctx);
+      ctx.fillStyle = DARK;
+      // Top downward triangle
+      ctx.beginPath();
+      ctx.moveTo(226, 86);
+      ctx.lineTo(286, 86);
+      ctx.lineTo(256, 134);
+      ctx.closePath();
+      ctx.fill();
+      // Bottom upward triangle
+      ctx.beginPath();
+      ctx.moveTo(226, 426);
+      ctx.lineTo(286, 426);
+      ctx.lineTo(256, 378);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = 'bold 140px Vazirmatn, Tahoma, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('۴m', 256, 260);
+      break;
+    }
+
+    case 'max_weight_10t': {
+      drawRedCircleFrame(ctx);
+      ctx.fillStyle = DARK;
+      ctx.font = 'bold 142px Vazirmatn, Tahoma, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('۱۰t', 256, 264);
+      break;
+    }
+
+    case 'end_no_overtaking': {
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.beginPath();
+      ctx.arc(256, 256, 236, 0, Math.PI * 2);
+      ctx.lineWidth = 14;
+      ctx.strokeStyle = DARK;
+      ctx.stroke();
+      drawMiniCar(ctx, 186, 256, 0.9, '#64748b');
+      drawMiniCar(ctx, 326, 256, 0.9, '#475569');
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 14;
+      for (let offset = -36; offset <= 36; offset += 18) {
+        ctx.beginPath();
+        ctx.moveTo(114 + offset, 398 + offset * 0.45);
+        ctx.lineTo(398 + offset * 0.45, 114 + offset);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'mandatory_straight': {
+      drawBlueCircleFrame(ctx);
+      drawArrow(ctx, 256, 388, 256, 116, 44, 80, WHITE);
+      break;
+    }
+
+    case 'mandatory_left': {
+      drawBlueCircleFrame(ctx);
+      drawArrow(ctx, 352, 160, 156, 356, 42, 76, WHITE);
+      break;
+    }
+
+    case 'mandatory_straight_right': {
+      drawBlueCircleFrame(ctx);
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 34;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(212, 392);
+      ctx.lineTo(212, 148);
+      ctx.moveTo(212, 290);
+      ctx.quadraticCurveTo(212, 240, 266, 240);
+      ctx.lineTo(334, 240);
+      ctx.stroke();
+      drawArrow(ctx, 212, 200, 212, 112, 34, 60, WHITE);
+      drawArrow(ctx, 286, 240, 376, 240, 34, 60, WHITE);
+      break;
+    }
+
+    case 'bicycle_lane': {
+      drawBlueCircleFrame(ctx);
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 16;
+      ctx.beginPath();
+      ctx.arc(178, 296, 44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(334, 296, 44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(178, 296);
+      ctx.lineTo(240, 296);
+      ctx.lineTo(298, 224);
+      ctx.lineTo(222, 224);
+      ctx.closePath();
+      ctx.moveTo(222, 224);
+      ctx.lineTo(212, 202);
+      ctx.moveTo(298, 224);
+      ctx.lineTo(334, 296);
+      ctx.moveTo(298, 224);
+      ctx.lineTo(288, 194);
+      ctx.lineTo(320, 194);
+      ctx.stroke();
+      break;
+    }
+
+    case 'warn_double_curve': {
+      drawTriangleFrame(ctx, false);
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 28;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(224, 396);
+      ctx.lineTo(224, 342);
+      ctx.lineTo(294, 296);
+      ctx.lineTo(224, 244);
+      ctx.lineTo(260, 192);
+      ctx.stroke();
+      drawArrow(ctx, 232, 230, 270, 174, 26, 46, DARK);
+      break;
+    }
+
+    case 'warn_side_road': {
+      drawTriangleFrame(ctx, false);
+      ctx.fillStyle = DARK;
+      ctx.fillRect(234, 196, 40, 196);
+      ctx.fillRect(274, 276, 84, 32);
+      break;
+    }
+
+    case 'warn_railway_barrier': {
+      drawTriangleFrame(ctx, false);
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 18;
+      ctx.beginPath();
+      ctx.moveTo(148, 286);
+      ctx.lineTo(364, 286);
+      ctx.moveTo(148, 344);
+      ctx.lineTo(364, 344);
+      for (let x = 166; x <= 346; x += 36) {
+        ctx.moveTo(x, 266);
+        ctx.lineTo(x, 366);
+      }
+      ctx.stroke();
+      break;
+    }
+
+    case 'warn_animals': {
+      drawTriangleFrame(ctx, false);
+      ctx.fillStyle = DARK;
+      // Cow silhouette facing left
+      ctx.beginPath();
+      ctx.roundRect(198, 270, 134, 64, 18);
+      ctx.fill();
+      // Neck & head
+      ctx.beginPath();
+      ctx.moveTo(212, 282);
+      ctx.lineTo(174, 242);
+      ctx.lineTo(148, 264);
+      ctx.lineTo(166, 292);
+      ctx.lineTo(206, 304);
+      ctx.closePath();
+      ctx.fill();
+      // Legs
+      ctx.fillRect(204, 328, 18, 56);
+      ctx.fillRect(232, 328, 18, 56);
+      ctx.fillRect(284, 328, 18, 56);
+      ctx.fillRect(310, 328, 18, 56);
+      break;
+    }
+
+    case 'warn_cyclists': {
+      drawTriangleFrame(ctx, false);
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 13;
+      ctx.beginPath();
+      ctx.arc(198, 348, 30, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(314, 348, 30, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(198, 348);
+      ctx.lineTo(246, 348);
+      ctx.lineTo(288, 294);
+      ctx.lineTo(230, 294);
+      ctx.closePath();
+      ctx.moveTo(230, 294);
+      ctx.lineTo(220, 274);
+      ctx.moveTo(288, 294);
+      ctx.lineTo(314, 348);
+      ctx.moveTo(288, 294);
+      ctx.lineTo(280, 268);
+      ctx.lineTo(304, 268);
+      ctx.stroke();
+      break;
+    }
+
+    case 'warn_loose_gravel': {
+      drawTriangleFrame(ctx, false);
+      drawMiniCar(ctx, 210, 294, 0.72, DARK);
+      ctx.fillStyle = DARK;
+      // Flying gravel dots on the right
+      [
+        [292, 338, 10],
+        [324, 320, 12],
+        [346, 354, 9],
+        [314, 366, 11],
+        [284, 368, 8],
+        [356, 326, 8],
+      ].forEach(([gx, gy, gr]) => {
+        ctx.beginPath();
+        ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      break;
+    }
+
+    case 'hospital_sign': {
+      ctx.fillStyle = BLUE;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(24, 24, 464, 464);
+      // White bed + red crescent/cross indicator
+      ctx.fillStyle = WHITE;
+      ctx.font = 'bold 210px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('H', 256, 224);
+      // Simple bed silhouette under H
+      ctx.fillRect(136, 368, 240, 26);
+      ctx.fillRect(136, 336, 20, 76);
+      ctx.fillRect(356, 354, 20, 58);
+      // Red cross badge top right inside
+      ctx.fillStyle = WHITE;
+      ctx.beginPath();
+      ctx.arc(366, 124, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = RED;
+      ctx.fillRect(358, 102, 16, 44);
+      ctx.fillRect(344, 116, 44, 16);
+      break;
+    }
+
+    case 'parking_sign': {
+      ctx.fillStyle = BLUE;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(24, 24, 464, 464);
+      ctx.fillStyle = WHITE;
+      ctx.font = 'bold 340px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('P', 256, 274);
+      break;
+    }
+
+    case 'gas_station': {
+      ctx.fillStyle = BLUE;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(24, 24, 464, 464);
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(88, 88, 336, 336);
+      // Fuel pump silhouette
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.roundRect(178, 144, 126, 224, 14);
+      ctx.fill();
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(198, 168, 86, 66);
+      // Nozzle hose
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(304, 188);
+      ctx.lineTo(342, 188);
+      ctx.lineTo(342, 328);
+      ctx.lineTo(304, 328);
+      ctx.stroke();
+      ctx.fillStyle = DARK;
+      ctx.fillRect(160, 356, 162, 22);
+      break;
+    }
+
+    case 'highway_start': {
+      ctx.fillStyle = GREEN;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(24, 24, 464, 464);
+      // Two converging motorway lanes
+      ctx.fillStyle = WHITE;
+      ctx.beginPath();
+      ctx.moveTo(100, 424);
+      ctx.lineTo(192, 118);
+      ctx.lineTo(234, 118);
+      ctx.lineTo(180, 424);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(412, 424);
+      ctx.lineTo(320, 118);
+      ctx.lineTo(278, 118);
+      ctx.lineTo(332, 424);
+      ctx.closePath();
+      ctx.fill();
+      // Dashed center gap
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(248, 320, 16, 86);
+      ctx.fillRect(248, 140, 16, 60);
+      // Overpass bridge bar
+      ctx.fillStyle = GREEN;
+      ctx.fillRect(72, 212, 368, 46);
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(88, 222, 336, 26);
+      break;
+    }
+
+    case 'pedestrian_crossing_info': {
+      ctx.fillStyle = BLUE;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(24, 24, 464, 464);
+      // White inner triangle
+      ctx.fillStyle = WHITE;
+      ctx.beginPath();
+      ctx.moveTo(256, 84);
+      ctx.lineTo(432, 404);
+      ctx.lineTo(80, 404);
+      ctx.closePath();
+      ctx.fill();
+      // Pedestrian inside
+      ctx.fillStyle = DARK;
+      ctx.beginPath();
+      ctx.arc(256, 200, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = DARK;
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(256, 222);
+      ctx.lineTo(256, 290);
+      ctx.moveTo(256, 240);
+      ctx.lineTo(222, 274);
+      ctx.moveTo(256, 240);
+      ctx.lineTo(290, 272);
+      ctx.moveTo(256, 290);
+      ctx.lineTo(226, 354);
+      ctx.moveTo(256, 290);
+      ctx.lineTo(286, 354);
+      ctx.stroke();
+      for (let x = 160; x <= 332; x += 48) {
+        ctx.fillRect(x, 366, 26, 14);
+      }
+      break;
+    }
+
     case 'end_speed_limit':
     default: {
       ctx.fillStyle = WHITE;
