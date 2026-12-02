@@ -477,24 +477,9 @@ button:disabled {
 .driving-touch-controls {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   flex-shrink: 0;
-}
-
-.steer-btn {
-  width: 46px;
-  height: 44px;
-  border-radius: 12px;
-  background-color: var(--surface-elevated);
-  border: 1px solid var(--border-hairline);
-  color: var(--text-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.steer-btn:hover {
-  background-color: var(--surface-option-hover);
 }
 
 /* Bottom-Anchored Android Quiz Sheet */
@@ -729,57 +714,6 @@ button:disabled {
   display: none;
 }
 
-.menu-appbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-}
-
-.menu-app-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.menu-logo-badge {
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
-  background-color: var(--accent-tonal);
-  color: var(--accent);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.menu-top-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 0.84rem;
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.menu-title {
-  font-size: clamp(1.45rem, 3vw, 2rem);
-  font-weight: 800;
-  color: var(--text-primary);
-  margin-bottom: 10px;
-  line-height: 1.3;
-  text-wrap: balance;
-}
-
-.menu-subtitle {
-  font-size: 0.93rem;
-  color: var(--text-secondary);
-  line-height: 1.7;
-  margin-bottom: 20px;
-}
-
 .exam-rules-strip {
   display: flex;
   align-items: center;
@@ -890,6 +824,7 @@ button:disabled {
   padding: 9px 12px;
   min-height: 42px;
   border-radius: 10px;
+  border: 1px solid transparent;
   background-color: transparent;
   color: var(--text-secondary);
   font-size: 0.86rem;
@@ -918,12 +853,22 @@ button:disabled {
   color: #ffffff;
   font-weight: 700;
   box-shadow: 0 2px 8px rgba(217, 119, 6, 0.28);
-  border: 1px solid var(--accent);
+  border-color: var(--accent);
 }
 
 .render-mode-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.render-mode-note {
+  font-size: 0.8rem;
+  color: var(--err);
+  background-color: var(--err-bg);
+  border: 1px solid var(--err-border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  line-height: 1.5;
 }
 
 .menu-history {
@@ -1180,6 +1125,10 @@ button:disabled {
   .filter-row {
     flex-direction: column;
     align-items: stretch;
+  }
+  .render-mode-group,
+  .select-wrap {
+    width: 100%;
   }
   .res-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));

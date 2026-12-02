@@ -27,14 +27,6 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Vazirmatn:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <script type="importmap">
-      {
-        "imports": {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-          "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
-        }
-      }
-    </script>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -115,24 +107,14 @@
           <div class="driving-hint">
             <span id="driving-status-text">در حال حرکت به سمت چالش بعدی...</span>
             <span class="hud-sep hide-sm" aria-hidden="true">·</span>
-            <span class="hide-sm muted-text">فرمان: کلیدهای چپ و راست · شتاب: فاصله (Space)</span>
+            <span class="hide-sm muted-text">شتاب: کلید فاصله (Space)</span>
           </div>
           <div class="driving-touch-controls">
-            <button id="btn-steer-right" type="button" class="steer-btn" aria-label="فرمان به راست">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-                <path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/>
-              </svg>
-            </button>
             <button id="btn-boost" type="button" class="btn-primary btn-sm">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                 <path d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"/>
               </svg>
               <span>شتاب تا چالش بعدی</span>
-            </button>
-            <button id="btn-steer-left" type="button" class="steer-btn" aria-label="فرمان به چپ">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-                <path d="M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.41z"/>
-              </svg>
             </button>
           </div>
         </div>
@@ -180,27 +162,6 @@
       <!-- Main Menu Screen -->
       <main id="menu-overlay" class="overlay-backdrop">
         <div class="menu-panel">
-          <div class="menu-appbar">
-            <div class="menu-app-brand">
-              <div class="menu-logo-badge" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
-                  <path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z"/>
-                </svg>
-              </div>
-              <div class="menu-top-meta">
-                <span>آیین‌نامه راهنمایی و رانندگی ایران</span>
-                <span aria-hidden="true">·</span>
-                <span id="db-count-label" class="tabular">۱۰۶ سوال استاندارد</span>
-              </div>
-            </div>
-          </div>
-
-          <h1 class="menu-title">آیین‌ران — شبیه‌ساز آزمون رانندگی</h1>
-          <p class="menu-subtitle">
-            در مسیرهای واقعی رانندگی کنید؛ هنگام رسیدن به تابلوهای جاده‌ای، چهارراه‌های هم‌عرض، میادین،
-            چراغ‌های راهنمایی و بزرگراه‌ها به سوالات استاندارد پاسخ دهید و مهارت خود را محک بزنید.
-          </p>
-
           <div class="exam-rules-strip">
             <div class="rule-item">
               <span class="rule-num tabular">۳۰</span>
@@ -251,6 +212,7 @@
                 </button>
               </div>
             </div>
+            <p id="render-mode-note" class="render-mode-note hidden" role="status"></p>
 
             <div class="filter-row">
               <label for="select-category" class="filter-label">موضوع تمرین سریع:</label>

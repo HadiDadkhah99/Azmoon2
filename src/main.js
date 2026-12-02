@@ -1,5 +1,5 @@
 import { sfx } from './audio/sfx.js';
-import { CATEGORY_LABELS, QUESTIONS_DB, generateExamDeck } from './data/questionsDb.js';
+import { CATEGORY_LABELS, generateExamDeck } from './data/questionsDb.js';
 import { getSignCanvas } from './three/textures.js';
 import { DrivingWorld } from './three/world.js';
 
@@ -29,8 +29,6 @@ const els = {
   drivingBar: document.getElementById('driving-bar'),
   drivingStatusText: document.getElementById('driving-status-text'),
   btnBoost: document.getElementById('btn-boost'),
-  btnSteerLeft: document.getElementById('btn-steer-left'),
-  btnSteerRight: document.getElementById('btn-steer-right'),
   quizDock: document.getElementById('quiz-dock'),
   qCategory: document.getElementById('q-category'),
   qNumber: document.getElementById('q-number'),
@@ -44,11 +42,11 @@ const els = {
   feedbackExplanation: document.getElementById('feedback-explanation'),
   btnNext: document.getElementById('btn-next'),
   menuOverlay: document.getElementById('menu-overlay'),
-  dbCountLabel: document.getElementById('db-count-label'),
   btnStartOfficial: document.getElementById('btn-start-official'),
   btnStartPractice: document.getElementById('btn-start-practice'),
   btnRender3d: document.getElementById('btn-render-3d'),
   btnRender2d: document.getElementById('btn-render-2d'),
+  renderModeNote: document.getElementById('render-mode-note'),
   selectCategory: document.getElementById('select-category'),
   menuHistory: document.getElementById('menu-history'),
   lastScoreText: document.getElementById('last-score-text'),
@@ -79,8 +77,6 @@ const state = {
   renderMode: '3d', // '3d' | '2d'
   phase: 'menu', // 'menu' | 'driving' | 'question' | 'feedback' | 'results'
 };
-
-els.dbCountLabel.textContent = `${toFa(QUESTIONS_DB.length)} سوال استاندارد`;
 
 function loadLastHistory() {
   try {
@@ -131,32 +127,38 @@ const world = new DrivingWorld(els.canvasContainer, {
 });
 
 function syncRenderModeUI() {
-  const webglOk = world.isWebGLAvailable();
-  if (!webglOk && state.renderMode === '3d') {
-    state.renderMode = '2d';
-  }
-  if (!webglOk) {
-    els.btnRender3d.disabled = true;
-    els.btnRender3d.title = 'مرورگر شما از WebGL2 پشتیبانی نمی‌کند';
-  }
   const is3d = state.renderMode === '3d';
+  els.btnRender3d.disabled = false;
   els.btnRender3d.classList.toggle('is-active', is3d);
   els.btnRender3d.setAttribute('aria-pressed', String(is3d));
   els.btnRender2d.classList.toggle('is-active', !is3d);
   els.btnRender2d.setAttribute('aria-pressed', String(!is3d));
 }
 
-function setRenderMode(mode) {
-  if (mode === '3d' && !world.isWebGLAvailable()) {
-    state.renderMode = '2d';
+function setRenderMode(mode, fromUser = false) {
+  if (mode === '3d') {
+    const ok3d = world.setRenderMode('3d');
+    if (ok3d) {
+      state.renderMode = '3d';
+      els.renderModeNote?.classList.add('hidden');
+    } else {
+      state.renderMode = '2d';
+      world.setRenderMode('2d');
+      if (fromUser && els.renderModeNote) {
+        els.renderModeNote.textContent =
+          'گرافیک سه‌بعدی (WebGL2) در این مرورگر فعال نیست؛ لطفاً شتاب‌دهنده سخت‌افزاری مرورگر را فعال کنید یا از نمای دوبعدی استفاده نمایید.';
+        els.renderModeNote.classList.remove('hidden');
+      }
+    }
   } else {
-    state.renderMode = mode;
+    state.renderMode = '2d';
+    world.setRenderMode('2d');
+    els.renderModeNote?.classList.add('hidden');
   }
-  world.setRenderMode(state.renderMode);
   syncRenderModeUI();
 }
 
-setRenderMode(world.isWebGLAvailable() ? '3d' : '2d');
+setRenderMode(world.isWebGLAvailable() ? '3d' : '2d', false);
 
 function updateHud() {
   const total = state.deck.length || 30;
@@ -424,8 +426,8 @@ function toggleMute() {
 }
 
 // رویدادهای دکمه‌ها
-els.btnRender3d.addEventListener('click', () => setRenderMode('3d'));
-els.btnRender2d.addEventListener('click', () => setRenderMode('2d'));
+els.btnRender3d.addEventListener('click', () => setRenderMode('3d', true));
+els.btnRender2d.addEventListener('click', () => setRenderMode('2d', true));
 els.btnStartOfficial.addEventListener('click', () => startExam('official'));
 els.btnStartPractice.addEventListener('click', () => startExam('practice'));
 els.btnNext.addEventListener('click', continueDriving);
@@ -450,16 +452,6 @@ bindHoldControl(
   () => world.setBoost(true),
   () => world.setBoost(false),
 );
-bindHoldControl(
-  els.btnSteerLeft,
-  () => world.setSteer(1),
-  () => world.setSteer(0),
-);
-bindHoldControl(
-  els.btnSteerRight,
-  () => world.setSteer(-1),
-  () => world.setSteer(0),
-);
 
 // میانبرهای صفحه‌کلید
 window.addEventListener('keydown', (e) => {
@@ -472,10 +464,6 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
       e.preventDefault();
       world.setBoost(true);
-    } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-      world.setSteer(1);
-    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-      world.setSteer(-1);
     }
   } else if (state.phase === 'question') {
     const keyMap = { '1': 0, '2': 1, '3': 2, '4': 3, '۱': 0, '۲': 1, '۳': 2, '۴': 3 };
@@ -493,15 +481,6 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
     world.setBoost(false);
-  } else if (
-    e.key === 'ArrowLeft' ||
-    e.key === 'a' ||
-    e.key === 'A' ||
-    e.key === 'ArrowRight' ||
-    e.key === 'd' ||
-    e.key === 'D'
-  ) {
-    world.setSteer(0);
   }
 });
 
