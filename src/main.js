@@ -47,7 +47,6 @@ const els = {
   btnRender3d: document.getElementById('btn-render-3d'),
   btnRender2d: document.getElementById('btn-render-2d'),
   renderModeNote: document.getElementById('render-mode-note'),
-  selectCategory: document.getElementById('select-category'),
   menuHistory: document.getElementById('menu-history'),
   lastScoreText: document.getElementById('last-score-text'),
   resultsOverlay: document.getElementById('results-overlay'),
@@ -172,7 +171,7 @@ function updateHud() {
 
 function startExam(mode) {
   state.mode = mode;
-  state.categoryFilter = els.selectCategory.value || 'all';
+  state.categoryFilter = 'all';
   state.deck = generateExamDeck(mode, state.categoryFilter);
   state.currentIndex = 0;
   state.correctCount = 0;

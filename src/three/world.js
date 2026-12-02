@@ -81,9 +81,7 @@ function resolveNamedColor(name, fallbackHex) {
 
 function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerExitTurn, pullOverNeeded) {
   const pts = [];
-  const armDist = halfBox + 16.0;
-  const shoulderOff = ROAD_WIDTH / 2 - 0.98;
-  const parkDist = halfBox + 17.5;
+  const shoulderOff = ROAD_WIDTH / 2 - 0.85;
   const arcSteps = 12;
 
   let exitArm = 'west';
@@ -91,7 +89,6 @@ function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerEx
     exitArm = turn === 'right' ? 'north' : turn === 'left' ? 'south' : 'west';
     if (turn === 'straight') {
       pts.push({ x: -halfBox - 1.5, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: null });
-      pts.push({ x: -armDist, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: null });
     } else if (turn === 'right') {
       const r = halfBox - LANE_RIGHT_X;
       const cx = halfBox;
@@ -100,7 +97,7 @@ function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerEx
         const a = (s / arcSteps) * (Math.PI / 2);
         pts.push({ x: cx - r * Math.sin(a), z: cz + r * Math.cos(a), turnSignal: 'right' });
       }
-      pts.push({ x: LANE_RIGHT_X, z: scenarioLocalZ - armDist, turnSignal: null });
+      pts.push({ x: LANE_RIGHT_X, z: scenarioLocalZ - halfBox - 1.5, turnSignal: null });
     } else {
       const r = halfBox + LANE_RIGHT_X;
       const cx = halfBox;
@@ -109,13 +106,12 @@ function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerEx
         const a = (s / arcSteps) * (Math.PI / 2);
         pts.push({ x: cx - r * Math.sin(a), z: cz - r * Math.cos(a), turnSignal: 'left' });
       }
-      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + armDist, turnSignal: null });
+      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + halfBox + 1.5, turnSignal: null });
     }
   } else if (arm === 'left') {
     exitArm = turn === 'right' ? 'south' : turn === 'left' ? 'north' : 'east';
     if (turn === 'straight') {
       pts.push({ x: halfBox + 1.5, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: null });
-      pts.push({ x: armDist, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: null });
     } else if (turn === 'right') {
       const r = halfBox - LANE_RIGHT_X;
       const cx = -halfBox;
@@ -124,7 +120,7 @@ function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerEx
         const a = (s / arcSteps) * (Math.PI / 2);
         pts.push({ x: cx + r * Math.sin(a), z: cz - r * Math.cos(a), turnSignal: 'right' });
       }
-      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + armDist, turnSignal: null });
+      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + halfBox + 1.5, turnSignal: null });
     } else {
       const r = halfBox + LANE_RIGHT_X;
       const cx = -halfBox;
@@ -133,13 +129,12 @@ function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerEx
         const a = (s / arcSteps) * (Math.PI / 2);
         pts.push({ x: cx + r * Math.sin(a), z: cz + r * Math.cos(a), turnSignal: 'left' });
       }
-      pts.push({ x: LANE_RIGHT_X, z: scenarioLocalZ - armDist, turnSignal: null });
+      pts.push({ x: LANE_RIGHT_X, z: scenarioLocalZ - halfBox - 1.5, turnSignal: null });
     }
   } else if (arm === 'front') {
     exitArm = turn === 'right' ? 'west' : turn === 'left' ? 'east' : 'south';
     if (turn === 'straight') {
       pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + halfBox + 1.5, turnSignal: null });
-      pts.push({ x: -LANE_RIGHT_X, z: scenarioLocalZ + armDist, turnSignal: null });
     } else if (turn === 'right') {
       const r = halfBox - LANE_RIGHT_X;
       const cx = -halfBox;
@@ -148,7 +143,7 @@ function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerEx
         const a = (s / arcSteps) * (Math.PI / 2);
         pts.push({ x: cx + r * Math.cos(a), z: cz + r * Math.sin(a), turnSignal: 'right' });
       }
-      pts.push({ x: -armDist, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: null });
+      pts.push({ x: -halfBox - 1.5, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: null });
     } else {
       const r = halfBox + LANE_RIGHT_X;
       const cx = halfBox;
@@ -157,7 +152,7 @@ function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerEx
         const a = (s / arcSteps) * (Math.PI / 2);
         pts.push({ x: cx - r * Math.cos(a), z: cz + r * Math.sin(a), turnSignal: 'left' });
       }
-      pts.push({ x: armDist, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: null });
+      pts.push({ x: halfBox + 1.5, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: null });
     }
   }
 
@@ -165,28 +160,36 @@ function buildIntersectionActorPath(arm, turn, scenarioLocalZ, halfBox, playerEx
     playerExitTurn === 'right' ? 'east' : playerExitTurn === 'left' ? 'west' : 'north';
   const sameExitAsPlayer = pullOverNeeded && exitArm === playerTargetArm;
 
-  if (sameExitAsPlayer) {
+  // حرکت کاملاً رو به جلو و منحنی نرم به سمت حاشیه راست جاده (بدون بازگشت به عقب)
+  const dStart = sameExitAsPlayer ? halfBox + 2.8 : halfBox + 6.0;
+  const dEnd = sameExitAsPlayer ? halfBox + 16.5 : halfBox + 19.5;
+  const dPark = sameExitAsPlayer ? halfBox + 20.5 : halfBox + 23.0;
+  const pullSteps = sameExitAsPlayer ? 6 : 5;
+
+  for (let s = 1; s <= pullSteps; s++) {
+    const t = s / pullSteps;
+    const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
+    const d = dStart + (dEnd - dStart) * t;
+    const lat = LANE_RIGHT_X + (shoulderOff - LANE_RIGHT_X) * ease;
     if (exitArm === 'north') {
-      pts.push({ x: LANE_RIGHT_X, z: scenarioLocalZ - halfBox - 8.5, turnSignal: 'right' });
-      pts.push({ x: shoulderOff, z: scenarioLocalZ - parkDist, turnSignal: 'right', park: true });
-    } else if (exitArm === 'west') {
-      pts.push({ x: -halfBox - 8.5, z: scenarioLocalZ - LANE_RIGHT_X, turnSignal: 'right' });
-      pts.push({ x: -parkDist, z: scenarioLocalZ - shoulderOff, turnSignal: 'right', park: true });
-    } else if (exitArm === 'east') {
-      pts.push({ x: halfBox + 8.5, z: scenarioLocalZ + LANE_RIGHT_X, turnSignal: 'right' });
-      pts.push({ x: parkDist, z: scenarioLocalZ + shoulderOff, turnSignal: 'right', park: true });
-    }
-  } else {
-    const endParkDist = halfBox + 22.0;
-    if (exitArm === 'north') {
-      pts.push({ x: shoulderOff, z: scenarioLocalZ - endParkDist, turnSignal: 'right', park: true });
+      pts.push({ x: lat, z: scenarioLocalZ - d, turnSignal: 'right' });
     } else if (exitArm === 'south') {
-      pts.push({ x: -shoulderOff, z: scenarioLocalZ + endParkDist, turnSignal: 'right', park: true });
+      pts.push({ x: -lat, z: scenarioLocalZ + d, turnSignal: 'right' });
     } else if (exitArm === 'west') {
-      pts.push({ x: -endParkDist, z: scenarioLocalZ - shoulderOff, turnSignal: 'right', park: true });
-    } else if (exitArm === 'east') {
-      pts.push({ x: endParkDist, z: scenarioLocalZ + shoulderOff, turnSignal: 'right', park: true });
+      pts.push({ x: -d, z: scenarioLocalZ - lat, turnSignal: 'right' });
+    } else {
+      pts.push({ x: d, z: scenarioLocalZ + lat, turnSignal: 'right' });
     }
+  }
+
+  if (exitArm === 'north') {
+    pts.push({ x: shoulderOff, z: scenarioLocalZ - dPark, turnSignal: 'right', park: true });
+  } else if (exitArm === 'south') {
+    pts.push({ x: -shoulderOff, z: scenarioLocalZ + dPark, turnSignal: 'right', park: true });
+  } else if (exitArm === 'west') {
+    pts.push({ x: -dPark, z: scenarioLocalZ - shoulderOff, turnSignal: 'right', park: true });
+  } else {
+    pts.push({ x: dPark, z: scenarioLocalZ + shoulderOff, turnSignal: 'right', park: true });
   }
 
   return pts;
@@ -1653,7 +1656,7 @@ export class DrivingWorld {
           mesh: rCar,
           questionIdx: idx,
           dir: new THREE.Vector3(-1, 0, 0),
-          speed: rightType === 'police' || rightType === 'ambulance' ? 13.5 : 12.0,
+          speed: rightType === 'police' || rightType === 'ambulance' ? 15.5 : beforePlayer ? 14.8 : 12.5,
           active: false,
           hasPriority: beforePlayer,
           actorWave: w,
@@ -1692,7 +1695,7 @@ export class DrivingWorld {
           mesh: lCar,
           questionIdx: idx,
           dir: new THREE.Vector3(1, 0, 0),
-          speed: leftType === 'police' || leftType === 'ambulance' ? 13.5 : 12.0,
+          speed: leftType === 'police' || leftType === 'ambulance' ? 15.5 : beforePlayer ? 14.8 : 12.5,
           active: false,
           hasPriority: beforePlayer,
           actorWave: w,
@@ -1731,7 +1734,7 @@ export class DrivingWorld {
           mesh: fCar,
           questionIdx: idx,
           dir: new THREE.Vector3(0, 0, 1),
-          speed: frontType === 'police' || frontType === 'ambulance' ? 13.5 : 12.0,
+          speed: frontType === 'police' || frontType === 'ambulance' ? 15.5 : beforePlayer ? 14.8 : 12.5,
           active: false,
           hasPriority: beforePlayer,
           actorWave: w,
