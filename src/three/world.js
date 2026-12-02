@@ -11,6 +11,7 @@ import {
   createRailwayCrossingModel,
   createSignPostModel,
   createSkidMarkModel,
+  createStreetLampModel,
   createTrafficLightModel,
   createTrainModel,
   createTreeModel,
@@ -18,6 +19,7 @@ import {
 } from './models.js';
 import {
   getCrosswalkTexture,
+  getCurbSidewalkTexture,
   getRoadTexture,
   getSignCanvas,
   setMaxAnisotropy,
@@ -46,6 +48,7 @@ const VEHICLE_PALETTE = [
   0x059669, // سبز یشمی
   0xf59e0b, // زرد تاکسی
   0xf8fafc, // سفید صدفی
+  0xcbd5e1, // نقره‌ای
   0x475569, // نوک‌مدادی
   0x0284c7, // آبی آسمانی
   0x7c3aed, // بنفش
@@ -653,7 +656,8 @@ export class DrivingWorld {
     this._initWeatherEffects();
 
     this.playerCar = createCarModel({
-      color: 0xe2e8f0,
+      color: 0xf1f5f9,
+      carModel: 'dena',
       isSoftwareGl: this.isSoftwareGl,
     });
     this.playerCar.position.copy(this.carPos);
@@ -757,15 +761,31 @@ export class DrivingWorld {
     this.scene.add(this.groundMesh);
 
     this.mountainsGroup = new THREE.Group();
-    const mtnMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.96, metalness: 0.0 });
-    for (let i = 0; i < 16; i++) {
-      const h = 18 + (i % 4) * 9;
-      const r = 24 + (i % 3) * 10;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5), mtnMat);
-      const angle = (i / 16) * Math.PI * 2;
-      cone.position.set(Math.cos(angle) * 185, h * 0.42, Math.sin(angle) * 185);
-      cone.rotation.y = i * 0.7;
+    const foothillMat = new THREE.MeshStandardMaterial({ color: 0x5c554d, roughness: 0.96, metalness: 0.0 });
+    const highPeakMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.94, metalness: 0.0 });
+    const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.78, metalness: 0.02 });
+    for (let i = 0; i < 18; i++) {
+      const h = 16 + (i % 4) * 6;
+      const r = 22 + (i % 3) * 8;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), foothillMat);
+      const angle = (i / 18) * Math.PI * 2;
+      cone.position.set(Math.cos(angle) * 178, h * 0.4, Math.sin(angle) * 178);
+      cone.rotation.y = i * 0.65;
       this.mountainsGroup.add(cone);
+    }
+    for (let i = 0; i < 14; i++) {
+      const h = 34 + (i % 3) * 12;
+      const r = 30 + (i % 4) * 9;
+      const angle = (i / 14) * Math.PI * 2 + 0.18;
+      const mx = Math.cos(angle) * 218;
+      const mz = Math.sin(angle) * 218;
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), highPeakMat);
+      peak.position.set(mx, h * 0.44, mz);
+      peak.rotation.y = i * 0.9;
+      const snowCap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.34, h * 0.34, 6), snowCapMat);
+      snowCap.position.set(mx, h * 0.77, mz);
+      snowCap.rotation.y = i * 0.9;
+      this.mountainsGroup.add(peak, snowCap);
     }
     this.scene.add(this.mountainsGroup);
   }
@@ -779,11 +799,13 @@ export class DrivingWorld {
     previewGroup.add(demoSign);
     this.static2dRefs.push({ type: 'sign', obj: demoSign, signKey: 'stop', shape: 'octagon' });
 
-    const demoTree1 = createTreeModel(1.1);
+    const demoTree1 = createTreeModel(1.15, 0);
     demoTree1.position.set(-ROAD_WIDTH / 2 - 3.6, 0, -12);
-    const demoTree2 = createTreeModel(0.95);
+    const demoTree2 = createTreeModel(1.05, 1);
     demoTree2.position.set(ROAD_WIDTH / 2 + 3.8, 0, -28);
-    previewGroup.add(demoTree1, demoTree2);
+    const demoLamp = createStreetLampModel(this.isSoftwareGl);
+    demoLamp.position.set(-ROAD_WIDTH / 2 - 1.35, 0, -20);
+    previewGroup.add(demoTree1, demoTree2, demoLamp);
     this.static2dRefs.push(
       { type: 'tree', obj: demoTree1, radius: 1.4 },
       { type: 'tree', obj: demoTree2, radius: 1.25 },
@@ -795,9 +817,14 @@ export class DrivingWorld {
   _disposeObject3D(obj) {
     obj.traverse((child) => {
       if (child.isMesh) {
-        child.geometry?.dispose();
-        if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
-        else if (child.material && !child.material.map) {
+        if (child.geometry && !child.geometry.userData?.shared) {
+          child.geometry.dispose();
+        }
+        if (Array.isArray(child.material)) {
+          child.material.forEach((m) => {
+            if (m && !m.userData?.shared && !m.map) m.dispose();
+          });
+        } else if (child.material && !child.material.userData?.shared && !child.material.map) {
           child.material.dispose();
         }
       }
@@ -1065,11 +1092,14 @@ export class DrivingWorld {
         parent.add(rail);
       });
     } else {
-      const curbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
-      const curbGeo = new THREE.BoxGeometry(1.6, 0.16, length);
-      [-width / 2 - 0.8, width / 2 + 0.8].forEach((cx) => {
+      const curbMat = new THREE.MeshStandardMaterial({
+        map: getCurbSidewalkTexture(Math.max(2, Math.round(length / 12))),
+        roughness: 0.9,
+      });
+      const curbGeo = new THREE.BoxGeometry(1.8, 0.15, length);
+      [-width / 2 - 0.9, width / 2 + 0.9].forEach((cx) => {
         const curb = new THREE.Mesh(curbGeo, curbMat);
-        curb.position.set(cx, 0.06, centerZ);
+        curb.position.set(cx, 0.055, centerZ);
         curb.receiveShadow = !this.isSoftwareGl;
         parent.add(curb);
       });
@@ -1077,19 +1107,19 @@ export class DrivingWorld {
   }
 
   _decorateRoadside(parent, segStartZ, length, isHighway = false, idx = 0, slopeProfile = null) {
-    const palette = [0x475569, 0x64748b, 0x52525b, 0x3f4f63];
+    const palette = [0xd6c7b2, 0xc97a53, 0x64748b, 0xcbd5e1];
     for (let zOff = 8; zOff < length - 14; zOff += 18) {
       const z = segStartZ - zOff;
       const yL = slopeProfile ? slopeProfile.evalY(z) : 0;
       const yR = slopeProfile ? slopeProfile.evalY(z - 6) : 0;
-      const sL = 0.9 + ((idx + zOff) % 3) * 0.14;
-      const treeL = createTreeModel(sL);
-      treeL.position.set(-ROAD_WIDTH / 2 - 3.2, yL, z);
+      const sL = 0.92 + ((idx + zOff) % 3) * 0.14;
+      const treeL = createTreeModel(sL, (idx + zOff) % 3);
+      treeL.position.set(-ROAD_WIDTH / 2 - 3.3, yL, z);
       parent.add(treeL);
 
-      const sR = 0.95 + ((idx + zOff + 1) % 3) * 0.12;
-      const treeR = createTreeModel(sR);
-      treeR.position.set(ROAD_WIDTH / 2 + 3.2, yR, z - 6);
+      const sR = 0.96 + ((idx + zOff + 1) % 3) * 0.12;
+      const treeR = createTreeModel(sR, (idx + zOff + 1) % 3);
+      treeR.position.set(ROAD_WIDTH / 2 + 3.3, yR, z - 6);
       parent.add(treeR);
 
       this.static2dRefs.push(
@@ -1097,22 +1127,30 @@ export class DrivingWorld {
         { type: 'tree', obj: treeR, radius: 1.25 * sR },
       );
 
-      if (!isHighway && !slopeProfile && zOff % 36 === 8) {
-        const bH = 8 + ((idx + zOff) % 4) * 3.2;
-        const cL = palette[(idx + zOff) % palette.length];
-        const bldgL = createBuildingModel(7, bH, 9, cL);
-        bldgL.position.set(-ROAD_WIDTH / 2 - 9.8, 0, z - 4);
-        parent.add(bldgL);
+      if (!isHighway && !slopeProfile) {
+        if (zOff % 36 === 8) {
+          const lamp = createStreetLampModel(this.isSoftwareGl);
+          lamp.position.set(-ROAD_WIDTH / 2 - 1.35, 0, z - 9);
+          parent.add(lamp);
 
-        const cR = palette[(idx + zOff + 1) % palette.length];
-        const bldgR = createBuildingModel(7, bH * 0.85, 9, cR);
-        bldgR.position.set(ROAD_WIDTH / 2 + 9.8, 0, z - 8);
-        parent.add(bldgR);
+          const bH = 8.5 + ((idx + zOff) % 4) * 3.1;
+          const styleL = (idx + zOff) % palette.length;
+          const cL = palette[styleL];
+          const bldgL = createBuildingModel(7, bH, 9, cL, styleL);
+          bldgL.position.set(-ROAD_WIDTH / 2 - 9.8, 0, z - 4);
+          parent.add(bldgL);
 
-        this.static2dRefs.push(
-          { type: 'building', obj: bldgL, w: 7, d: 9, color: cL },
-          { type: 'building', obj: bldgR, w: 7, d: 9, color: cR },
-        );
+          const styleR = (idx + zOff + 1) % palette.length;
+          const cR = palette[styleR];
+          const bldgR = createBuildingModel(7, bH * 0.88, 9, cR, styleR);
+          bldgR.position.set(ROAD_WIDTH / 2 + 9.8, 0, z - 8);
+          parent.add(bldgR);
+
+          this.static2dRefs.push(
+            { type: 'building', obj: bldgL, w: 7, d: 9, color: cL },
+            { type: 'building', obj: bldgR, w: 7, d: 9, color: cR },
+          );
+        }
       }
     }
   }
@@ -2790,7 +2828,7 @@ export class DrivingWorld {
       segGroup.add(dash);
     }
 
-    // ۵. جزیره سبز وسط میدان و المان مرکزی
+    // ۵. جزیره سبز وسط میدان و المان زیبای ایرانی مرکزی
     const islandCurb = new THREE.Mesh(
       new THREE.CylinderGeometry(islandR + 0.12, islandR + 0.25, 0.36, 36),
       curbMat,
@@ -2801,12 +2839,27 @@ export class DrivingWorld {
       new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.85 }),
     );
     island.position.set(0, 0.17, rbZ);
-    const monument = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.65, 1.0, 3.6, 8),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.4 }),
-    );
-    monument.position.set(0, 2.0, rbZ);
-    segGroup.add(islandCurb, island, monument);
+
+    const plinthMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 });
+    const turquoiseMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.3, metalness: 0.2 });
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.45, 0.45, 8), plinthMat);
+    plinth.position.set(0, 0.52, rbZ);
+    const monGroup = new THREE.Group();
+    monGroup.position.set(0, 0.74, rbZ);
+    [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2].forEach((ang) => {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 2.6, 8), plinthMat);
+      col.position.set(Math.cos(ang) * 1.15, 1.3, Math.sin(ang) * 1.15);
+      monGroup.add(col);
+      const bush = createTreeModel(0.42, 1);
+      bush.position.set(Math.cos(ang + 0.78) * (islandR - 1.5), 0.35, rbZ + Math.sin(ang + 0.78) * (islandR - 1.5));
+      segGroup.add(bush);
+    });
+    const domeRing = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.7, 0.42, 12), turquoiseMat);
+    domeRing.position.y = 2.75;
+    const domeCap = new THREE.Mesh(new THREE.ConeGeometry(1.25, 1.45, 8), plinthMat);
+    domeCap.position.y = 3.65;
+    monGroup.add(domeRing, domeCap);
+    segGroup.add(islandCurb, island, plinth, monGroup);
   }
 
   _startHardBrake(meta, carX, carZ, carYaw) {

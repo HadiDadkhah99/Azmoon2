@@ -48,7 +48,7 @@ export function getContactShadowTexture() {
 
 export function getRoadTexture(lineType = 'dashed', lanes = 2, repeatY = 2) {
   const rep = Math.max(1, Math.round(repeatY));
-  const key = `road_${lineType}_${lanes}_r${rep}_v3`;
+  const key = `road_${lineType}_${lanes}_r${rep}_v4`;
   if (textureCache.has(key)) return textureCache.get(key);
 
   const canvas = document.createElement('canvas');
@@ -56,9 +56,18 @@ export function getRoadTexture(lineType = 'dashed', lanes = 2, repeatY = 2) {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  // آسفالت کاملاً یکدست و تمیز بدون گرادیانت، بدون نویز و بدون رد لاستیک
-  ctx.fillStyle = '#2b313c';
+  // آسفالت تمیز با بافت دانه‌بندی بسیار ظریف و طبیعی
+  ctx.fillStyle = '#2d333e';
   ctx.fillRect(0, 0, 512, 512);
+  let seed = 1337;
+  for (let i = 0; i < 2400; i++) {
+    seed = (seed * 16807) % 2147483647;
+    const gx = seed % 512;
+    seed = (seed * 16807) % 2147483647;
+    const gy = seed % 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.07)';
+    ctx.fillRect(gx, gy, 2, 2);
+  }
 
   // خط سفید حاشیه جاده (شانه جاده)
   ctx.fillStyle = '#e2e8f0';
@@ -136,6 +145,136 @@ export function getCrosswalkTexture() {
   }
   const tex = finalizeColorTexture(canvas);
   textureCache.set('crosswalk_v2', tex);
+  return tex;
+}
+
+export function getCurbSidewalkTexture(repeatY = 4) {
+  const rep = Math.max(1, Math.round(repeatY));
+  const key = `sidewalk_r${rep}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 0, 128, 256);
+
+  // سنگفرش پیاده‌رو
+  ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < 256; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(128, y);
+    ctx.stroke();
+  }
+  for (let x = 32; x < 128; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 256);
+    ctx.stroke();
+  }
+
+  // جدول بتنی لبه جاده (طوسی و سفید متناوب در لبه چپ و راست)
+  for (let y = 0; y < 256; y += 64) {
+    ctx.fillStyle = (y / 64) % 2 === 0 ? '#f1f5f9' : '#64748b';
+    ctx.fillRect(0, y, 16, 64);
+    ctx.fillRect(112, y, 16, 64);
+  }
+
+  const tex = finalizeColorTexture(canvas, 1, rep, true);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+export function getBuildingFacadeTexture(styleIndex = 0) {
+  const s = ((styleIndex % 4) + 4) % 4;
+  const key = `facade_v1_${s}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  const styles = [
+    { wall: '#e7dcc8', trim: '#c7b89e', frame: '#334155', glassTop: '#38bdf8', glassBot: '#0f172a', warm: '#fef08a' }, // تراورتن کرم
+    { wall: '#c97a53', trim: '#f1e5d1', frame: '#1e293b', glassTop: '#60a5fa', glassBot: '#1e293b', warm: '#fde68a' }, // آجر ایرانی گرم
+    { wall: '#64748b', trim: '#cbd5e1', frame: '#0f172a', glassTop: '#7dd3fc', glassBot: '#0c4a6e', warm: '#bae6fd' }, // کامپوزیت و شیشه
+    { wall: '#f1f5f9', trim: '#94a3b8', frame: '#1e293b', glassTop: '#93c5fd', glassBot: '#1e3a5f', warm: '#fef3c7' }, // نمای مدرن سفید و طوسی
+  ];
+  const st = styles[s];
+
+  ctx.fillStyle = st.wall;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // خطوط بافت سنگ/آجر روی نما
+  if (s === 1) {
+    ctx.fillStyle = 'rgba(124, 45, 18, 0.18)';
+    for (let y = 0; y < 512; y += 16) {
+      ctx.fillRect(0, y, 512, 2);
+      const offset = (y / 16) % 2 === 0 ? 0 : 24;
+      for (let x = offset; x < 512; x += 48) {
+        ctx.fillRect(x, y, 2, 16);
+      }
+    }
+  } else {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.08)';
+    for (let y = 0; y < 512; y += 64) {
+      ctx.fillRect(0, y, 512, 3);
+    }
+    for (let x = 0; x < 512; x += 128) {
+      ctx.fillRect(x, 0, 4, 512);
+    }
+  }
+
+  // ۴ ردیف پنجره در تکسچر تکرارشونده با بازتاب آسمان و نور داخلی گرم
+  const cols = 4;
+  const rows = 4;
+  const cellW = 512 / cols;
+  const cellH = 512 / rows;
+  for (let r = 0; r < rows; r++) {
+    // قرنیز افقی بین طبقات
+    ctx.fillStyle = st.trim;
+    ctx.fillRect(0, r * cellH, 512, 10);
+
+    for (let c = 0; c < cols; c++) {
+      const wx = c * cellW + 22;
+      const wy = r * cellH + 24;
+      const ww = cellW - 44;
+      const wh = cellH - 46;
+
+      // قاب پنجره
+      ctx.fillStyle = st.frame;
+      ctx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+
+      // شیشه با گرادیانت بازتاب آسمان
+      const grad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+      const isLit = (r * 3 + c + s) % 4 === 0;
+      grad.addColorStop(0, isLit ? st.warm : st.glassTop);
+      grad.addColorStop(1, isLit ? '#f59e0b' : st.glassBot);
+      ctx.fillStyle = grad;
+      ctx.fillRect(wx, wy, ww, wh);
+
+      // رفلکس شیشه و تقسیم‌بندی قاب
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.beginPath();
+      ctx.moveTo(wx, wy);
+      ctx.lineTo(wx + ww * 0.55, wy);
+      ctx.lineTo(wx, wy + wh * 0.6);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = st.frame;
+      ctx.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+      ctx.fillRect(wx, wy + wh * 0.56, ww, 3);
+    }
+  }
+
+  const tex = finalizeColorTexture(canvas, 1, 1);
+  textureCache.set(key, tex);
   return tex;
 }
 
